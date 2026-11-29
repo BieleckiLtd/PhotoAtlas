@@ -1,0 +1,175 @@
+PhotoAtlas — Third-Party Software, Data, and Model Notices
+==========================================================
+
+PhotoAtlas itself is licensed under the MIT License (see LICENSE).
+The PhotoAtlas web bundle and Synology DSM package (.spk) incorporate or use
+the following third-party software, datasets, and machine-learning models:
+
+------------------------------------------------------------------------------
+1. Frontend JavaScript Libraries (bundled into static web assets)
+------------------------------------------------------------------------------
+
+Leaflet (https://leafletjs.com/)
+BSD 2-Clause License
+
+Copyright (c) 2010-2023, Volodymyr Agafonkin
+Copyright (c) 2010-2011, CloudMade
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---
+
+Supercluster (https://github.com/mapbox/supercluster)
+ISC License
+
+Copyright (c) 2024, Mapbox
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+KDBush (https://github.com/mourner/kdbush)
+ISC License
+
+Copyright (c) 2026, Vladimir Agafonkin
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+Svelte (https://svelte.dev/)
+MIT License
+
+Copyright (c) 2016-2026 Svelte Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------
+2. Geographic Data and Map Tiles
+------------------------------------------------------------------------------
+
+GeoNames (https://www.geonames.org/)
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+Transformation notice: PhotoAtlas ships a compact offline SQLite database
+(resources/geonames.sqlite) derived from the GeoNames datasets
+cities500.zip, alternateNamesV2.zip, countryInfo.txt, and admin1CodesASCII.txt
+by filtering populated places and alternate names and indexing coordinates
+for offline reverse geocoding (see tools/fetch_geonames.py).
+
+---
+
+OpenStreetMap Map Tiles (default tile server)
+Map data © OpenStreetMap contributors (https://www.openstreetmap.org/copyright),
+licensed under the Open Database License (ODbL). Map tiles are requested by
+the user's browser directly from tile.openstreetmap.org unless another
+server.tile_url is configured.
+
+------------------------------------------------------------------------------
+3. Machine-Learning Models
+------------------------------------------------------------------------------
+
+RapidOCR & PaddleOCR ONNX Models
+- RapidOCR (https://github.com/RapidAI/RapidOCR) — Apache License 2.0
+- PaddleOCR models (https://github.com/PaddlePaddle/PaddleOCR) — Apache License 2.0:
+  * PP-OCRv6_det_small.onnx (text detector)
+  * latin_PP-OCRv5_rec_mobile.onnx (Latin text recognizer)
+Bundled in resources/models/ for offline text recognition.
+
+---
+
+EmbeddingGemma 2 ONNX (Optional, Opt-In Download)
+- Repository: https://huggingface.co/onnx-community/embeddinggemma-2-ONNX
+- Pinned revision: daa72c51243991dfcaf9f9137d2c573d8f7790c0
+- License: Apache License 2.0
+Not bundled in the public .spk; downloaded only when an administrator
+explicitly opts in to visual AI search.
+
+------------------------------------------------------------------------------
+4. Bundled Python Runtime and Wheels (.spk package)
+------------------------------------------------------------------------------
+
+CPython (via astral-sh/python-build-standalone)
+- Python Software Foundation License Version 2 (PSF-2.0)
+- https://github.com/astral-sh/python-build-standalone
+
+Bundled Python packages (exact versions recorded in app/requirements.lock;
+full per-package license files are included in each package's *.dist-info
+directory under python/lib/python3.12/site-packages/):
+- FastAPI — MIT License
+- Starlette — BSD 3-Clause License
+- Uvicorn — BSD 3-Clause License
+- Pydantic / pydantic-core — MIT License
+- HTTPX / httpcore / h11 — BSD 3-Clause / MIT License
+- Pillow — MIT-CMU License
+- pillow-heif — Source BSD 3-Clause; binary wheel licensed under GPLv2 due to
+  bundled native codecs (see pillow_heif-*.dist-info/licenses/LICENSES_bundled.txt):
+  * libheif (LGPLv3) — https://github.com/strukturag/libheif
+  * libde265 (LGPLv3) — https://github.com/strukturag/libde265
+  * x265 (GPLv2) — https://github.com/Multicorewareinc/x265
+- RapidOCR — Apache License 2.0
+- opencv-python-headless — MIT License (wrapper), OpenCV under Apache License 2.0,
+  and bundled FFmpeg libraries under LGPLv2.1+ (https://ffmpeg.org/)
+- ONNX Runtime — MIT License
+- Hugging Face Tokenizers — Apache License 2.0
+- NumPy — BSD 3-Clause License
+- tzdata — Apache License 2.0

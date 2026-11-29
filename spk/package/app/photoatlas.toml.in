@@ -1,0 +1,48 @@
+# PhotoAtlas configuration (created at install time; edit and restart the package).
+# Location: /var/packages/PhotoAtlas/var/photoatlas.toml
+
+[server]
+# Listens on all interfaces so PhotoAtlas is accessible locally at http://<NAS-IP>:8771
+# (or behind DSM Control Panel > Login Portal > Reverse Proxy for HTTPS).
+host = "0.0.0.0"
+port = 8771
+# Proxies allowed to set X-Forwarded-For / X-Forwarded-Proto (DSM reverse proxy on localhost).
+trusted_proxies = ["127.0.0.1", "::1"]
+# Map tiles. OpenStreetMap's servers are fine for personal use; swap in another
+# provider (e.g. MapTiler with your key) if you prefer.
+tile_url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+
+[library]
+shared_dirs = [@SHARED@]
+homes_dir = "@HOMES@"
+personal_subdir = "Photos"
+scan_interval_minutes = 30
+# Empty = use the NAS system timezone for video timestamps.
+timezone = ""
+
+[auth]
+# DSM username + password (+ 2FA code) via Synology's local SYNO.API.Auth web API.
+mode = "dsm"
+# "auto" detects DSM's local HTTP/HTTPS port from /etc/synoinfo.conf (default 5000/5001).
+dsm_url = "auto"
+session_days = 30
+admins = [@ADMINS@]
+admin_group = "administrators"   # DSM administrators may trigger a rescan & manage settings
+# allowed_users = ["alice", "bob"]   # empty = every DSM user may sign in
+max_failures = 5
+failure_window_minutes = 15
+# "auto" sets Secure cookies over HTTPS (reverse proxy) and works over local HTTP too.
+cookie_secure = "auto"
+
+[ocr]
+enabled = true
+threads = 1            # CPU threads used by text recognition (runs at lowest priority)
+min_score = 0.6
+
+[semantic]
+# Optional AI visual search (EmbeddingGemma 2). Off by default; admins can opt in
+# and download the model (~520 MB) directly from the in-app status panel.
+enabled = false
+text_dtype = "q8"
+vision_dtype = "q8"
+threads = 1

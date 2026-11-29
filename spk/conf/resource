@@ -1,0 +1,8 @@
+{
+  "usr-local-linker": {
+    "bin": ["bin/photoatlas"]
+  },
+  "port-config": {
+    "protocol-file": "conf/PhotoAtlas.sc"
+  }
+}

@@ -1,0 +1,73 @@
+#!/bin/sh
+# Create the default configuration on first install (kept on upgrades).
+# Wizard values are empty when installed with `synopkg install`; defaults apply.
+set -e
+umask 077
+
+PKG="PhotoAtlas"
+TARGET="${SYNOPKG_PKGDEST:-/var/packages/$PKG/target}"
+VAR="${SYNOPKG_PKGVAR:-/var/packages/$PKG/var}"
+CONF="$VAR/photoatlas.toml"
+PYTHON="$TARGET/python/bin/python3"
+
+mkdir -p "$VAR/logs" "$VAR/tmp" "$VAR/cache" "$VAR/models"
+chmod 700 "$VAR" 2>/dev/null || true
+chmod 700 "$VAR/logs" "$VAR/tmp" "$VAR/cache" "$VAR/models"
+
+if [ ! -f "$CONF" ]; then
+    PA_SHARED_SET="0"
+    if [ "${wizard_shared_dir+x}" = "x" ]; then
+        PA_SHARED_SET="1"
+    fi
+    PA_TEMPLATE="$TARGET/app/photoatlas.toml.in" \
+    PA_CONF="$CONF" \
+    PA_SHARED="${wizard_shared_dir:-}" \
+    PA_SHARED_SET="$PA_SHARED_SET" \
+    PA_HOMES="${wizard_homes_dir:-/volume1/homes}" \
+    PA_ADMINS="${wizard_admins:-}" \
+    "$PYTHON" - <<'PY'
+import json
+import os
+from pathlib import Path
+
+template = Path(os.environ["PA_TEMPLATE"]).read_text(encoding="utf-8")
+conf = Path(os.environ["PA_CONF"])
+
+def clean(value: str) -> str:
+    return "".join(ch for ch in value if ch >= " " and ch != "\x7f").strip()
+
+shared = clean(os.environ.get("PA_SHARED", ""))
+if os.environ.get("PA_SHARED_SET") != "1" and not shared and os.path.isdir("/volume1/photo"):
+    shared = "/volume1/photo"
+homes = clean(os.environ.get("PA_HOMES", "")) or "/volume1/homes"
+admins = [u for u in (clean(part) for part in os.environ.get("PA_ADMINS", "").split(",")) if u]
+
+shared_toml = json.dumps(shared) if shared else ""
+homes_toml = json.dumps(homes)
+admins_toml = ", ".join(json.dumps(u) for u in admins)
+
+rendered = (
+    template
+    .replace("@SHARED@", shared_toml)
+    .replace('"@HOMES@"', homes_toml)
+    .replace("@ADMINS@", admins_toml)
+)
+
+tmp = conf.with_name(f"{conf.name}.tmp.{os.getpid()}")
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(rendered)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, conf)
+except Exception:
+    try:
+        tmp.unlink(missing_ok=True)
+    except OSError:
+        pass
+    raise
+PY
+fi
+exit 0

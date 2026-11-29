@@ -1,0 +1,8 @@
+#!/bin/sh
+# CLI wrapper, linked to /usr/local/bin/photoatlas.  Examples:
+#   sudo -u PhotoAtlas photoatlas status
+#   sudo -u PhotoAtlas photoatlas ocr-test /volume1/photo/some.jpg
+TARGET=/var/packages/PhotoAtlas/target
+VAR=/var/packages/PhotoAtlas/var
+export PHOTOATLAS_DATA="$VAR" PHOTOATLAS_CONFIG="$VAR/photoatlas.toml" PYTHONPATH="$TARGET/app" PYTHONDONTWRITEBYTECODE=1
+exec "$TARGET/python/bin/python3" -m photoatlas "$@"

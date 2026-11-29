@@ -1,0 +1,4 @@
+# Keep LF everywhere: spk/ shell scripts run on Linux (DSM) and break with CRLF.
+* text=auto eol=lf
+*.png binary
+*.PNG binary

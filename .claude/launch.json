@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "photoatlas",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "photoatlas", "--config", "dev/photoatlas.dev.toml", "serve"],
+      "port": 8771
+    }
+  ]
+}

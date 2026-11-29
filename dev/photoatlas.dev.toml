@@ -1,0 +1,23 @@
+# Local development config:  python -m photoatlas --config dev/photoatlas.dev.toml serve
+# Generate the sample library first:  python tools/make_sample_library.py
+data_dir = "data"
+
+[server]
+host = "127.0.0.1"
+port = 8771
+
+[library]
+shared_dirs = ["library/photo"]
+homes_dir = "library/homes"
+scan_interval_minutes = 5
+
+[auth]
+mode = "dev"            # NEVER use "dev" on the NAS
+admins = ["demo"]
+[auth.dev_users]
+demo = "demo"
+anna = "anna"
+
+[ocr]
+enabled = true
+threads = 4

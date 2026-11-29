@@ -1,0 +1,102 @@
+#!/bin/sh
+# PhotoAtlas service control (DSM 7, runs as the unprivileged "PhotoAtlas" package user).
+umask 077
+
+PKG="PhotoAtlas"
+TARGET="${SYNOPKG_PKGDEST:-/var/packages/$PKG/target}"
+VAR="${SYNOPKG_PKGVAR:-/var/packages/$PKG/var}"
+PYTHON="$TARGET/python/bin/python3"
+PIDFILE="$VAR/photoatlas.pid"
+CONSOLE="$VAR/logs/console.log"
+
+export PHOTOATLAS_DATA="$VAR"
+export PHOTOATLAS_CONFIG="$VAR/photoatlas.toml"
+export PYTHONPATH="$TARGET/app"
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONUNBUFFERED=1
+export HOME="$VAR"
+export TMPDIR="$VAR/tmp"
+export OMP_NUM_THREADS=2
+
+pid_is_photoatlas() {
+    PID="$1"
+    case "$PID" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    kill -0 "$PID" 2>/dev/null || return 1
+    if [ -r "/proc/$PID/cmdline" ]; then
+        tr '\0' ' ' < "/proc/$PID/cmdline" 2>/dev/null | grep -q 'photoatlas' || return 1
+    fi
+    return 0
+}
+
+is_running() {
+    [ -f "$PIDFILE" ] || return 1
+    PID="$(cat "$PIDFILE" 2>/dev/null)"
+    pid_is_photoatlas "$PID"
+}
+
+start_daemon() {
+    if is_running; then
+        return 0
+    fi
+    rm -f "$PIDFILE"
+    mkdir -p "$VAR/logs" "$VAR/tmp"
+    chmod 700 "$VAR/logs" "$VAR/tmp"
+    # keep the console log small
+    if [ -f "$CONSOLE" ] && [ "$(wc -c < "$CONSOLE")" -gt 2000000 ]; then
+        mv -f "$CONSOLE" "$CONSOLE.1"
+    fi
+    cd "$TARGET/app" || exit 1
+    nohup "$PYTHON" -m photoatlas serve --log-file >> "$CONSOLE" 2>&1 < /dev/null &
+    echo $! > "$PIDFILE"
+    sleep 2
+    is_running
+}
+
+stop_daemon() {
+    if ! is_running; then
+        rm -f "$PIDFILE"
+        return 0
+    fi
+    PID="$(cat "$PIDFILE" 2>/dev/null)"
+    kill "$PID" 2>/dev/null
+    i=0
+    while [ $i -lt 30 ] && pid_is_photoatlas "$PID"; do
+        sleep 1
+        i=$((i + 1))
+    done
+    pid_is_photoatlas "$PID" && kill -9 "$PID" 2>/dev/null
+    rm -f "$PIDFILE"
+    return 0
+}
+
+case "$1" in
+    prestart|prestop)
+        exit 0
+        ;;
+    start)
+        start_daemon
+        exit $?
+        ;;
+    stop)
+        stop_daemon
+        exit $?
+        ;;
+    restart)
+        stop_daemon
+        start_daemon
+        exit $?
+        ;;
+    status)
+        if is_running; then exit 0; fi
+        exit 3
+        ;;
+    log)
+        echo "$VAR/logs/photoatlas.log"
+        exit 0
+        ;;
+    *)
+        exit 1
+        ;;
+esac

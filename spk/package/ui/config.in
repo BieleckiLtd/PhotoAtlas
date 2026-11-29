@@ -1,0 +1,16 @@
+{
+  ".url": {
+    "com.pawelbielecki.PhotoAtlas": {
+      "type": "url",
+      "title": "PhotoAtlas",
+      "desc": "Photo map and search",
+      "icon": "images/PhotoAtlas_{0}.png",
+      "protocol": "http",
+      "port": "8771",
+      "url": "/",
+      "allUsers": true,
+      "grantPrivilege": "all",
+      "advanceGrantPrivilege": true
+    }
+  }
+}

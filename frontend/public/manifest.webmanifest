@@ -1,0 +1,16 @@
+{
+  "name": "PhotoAtlas",
+  "short_name": "PhotoAtlas",
+  "description": "Your NAS photos on a map, searchable by place and text.",
+  "start_url": "/#/map",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#000000",
+  "theme_color": "#0a84ff",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
