@@ -593,10 +593,9 @@ class SemanticIndex:
             return None
         sims = mat @ v
         s = self.cfg.semantic
-        mu, sd, top = float(sims.mean()), float(sims.std()), float(sims.max())
-        # For small libraries (N < 10), max possible z-score is sqrt(N-1) < 3.0; calibrate cleanly.
-        eff_z = min(s.min_z, max(1.0, math.sqrt(len(ids) - 1) * 0.85))
-        threshold = max(mu + eff_z * max(sd, 1e-6), top - s.window)
+        # Each query has its own baseline; a fixed margin above it (not a number of standard
+        # deviations) keeps queries with nothing to find from returning their least-bad photos.
+        threshold = max(float(sims.mean()) + s.min_margin, float(sims.max()) - s.window)
         idx = np.nonzero(sims >= threshold)[0]
         idx = idx[np.argsort(-sims[idx], kind="stable")][: max(1, s.max_results)]
         result = ids[idx].tolist()

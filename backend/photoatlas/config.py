@@ -94,9 +94,10 @@ class SemanticConfig:
     threads: int = 2
     nice: int = 19
     batch: int = 10
-    # A photo matches when its similarity is min_z standard deviations above the library's
-    # average for that query, and within `window` of the best match.
-    min_z: float = 3.0
+    # A photo matches when its similarity is min_margin above the library's average for that
+    # query, and within `window` of the best match. With EmbeddingGemma 2 most photos score
+    # ~0.6 for any query; real matches stand 0.08-0.17 above that, unrelated ones rarely do.
+    min_margin: float = 0.08
     window: float = 0.08
     max_results: int = 300
     unload_after_minutes: int = 30  # free the text model's memory when nobody searches

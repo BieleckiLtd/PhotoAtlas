@@ -78,7 +78,6 @@ def test_semantic_opt_in_download_disable_and_uninstall(cfg):
 
 def test_hybrid_semantic_and_keyword_search(cfg):
     cfg.semantic.enabled = True
-    cfg.semantic.min_z = 1.0
 
     class FakeEmbedder:
         def embed_queries(self, queries):
@@ -196,7 +195,6 @@ def test_semantic_installer_verifies_sha256_checksums(cfg):
 
 def test_semantic_search_is_space_scoped_and_works_on_small_libraries(cfg):
     cfg.semantic.enabled = True
-    cfg.semantic.min_z = 3.0  # default threshold (previously impossible for N < 10)
 
     class FakeEmbedder:
         def embed_queries(self, queries):
@@ -238,7 +236,7 @@ def test_semantic_search_is_space_scoped_and_works_on_small_libraries(cfg):
     assert alice.get("/api/status").json()["semantic"]["vectors"] == len(alice_rows[:3])
     assert bob.get("/api/status").json()["semantic"]["vectors"] == len(bob_rows)
 
-    # Even with default min_z=3.0 and only 3 photos, Alice finds her matching photo.
+    # With the default threshold and only 3 photos, Alice finds her matching photo.
     res = alice.get("/api/photos", params={"q": "golden retriever", "sort": "relevance"}).json()
     assert res["mode"] == "hybrid"
     assert [it["id"] for it in res["items"]] == [alice_rows[0]["id"]]
@@ -294,3 +292,43 @@ def test_semantic_installer_enforces_size_cap_and_promotes_complete_part(cfg):
         time.sleep(0.05)
     assert st["state"] == "idle" and st["error"] is None
     assert (inst_ok.managed_dir / "config.json").read_bytes() == payloads["config.json"]
+
+
+def test_semantic_search_ignores_photos_that_are_only_slightly_closer(cfg):
+    """A query with nothing to find returns nothing, not its least unlikely photos."""
+    cfg.semantic.enabled = True
+
+    class FakeEmbedder:
+        def embed_queries(self, queries):
+            v = np.zeros((len(queries), 768), np.float32)
+            v[:, 0] = 1.0
+            return v
+
+    app = create_app(cfg, start_background=False, semantic_embedder=FakeEmbedder)
+    sup = app.state.supervisor
+    sup.scanner.scan(sup.spaces)
+    alice = _sign_in(app, "alice")
+    items = alice.get("/api/photos", params={"limit": 500}).json()["items"]
+    assert len(items) >= 3
+    conn = db.connect(cfg.db_path)
+    model = configured_name(cfg)
+
+    def give_scores(best: float, rest: float = 0.60):
+        with db.tx(conn):
+            for i, it in enumerate(items):
+                row = conn.execute("SELECT size, mtime FROM photos WHERE id = ?", (it["id"],)).fetchone()
+                conn.execute("UPDATE photos SET embed_status = 0 WHERE id = ?", (it["id"],))
+                sim = best if i == 0 else rest
+                vec = np.zeros(768, np.float32)
+                vec[0], vec[1 + i] = sim, np.sqrt(1 - sim * sim)
+                store_vector(conn, it["id"], row["size"], row["mtime"], model, vec)
+            bump_embed_gen(conn)
+
+    def search():
+        return [it["id"] for it in alice.get("/api/photos", params={"q": "golden retriever"}).json()["items"]]
+
+    give_scores(best=0.65)  # one photo is the closest, but not by much
+    assert search() == []
+    give_scores(best=0.78)  # a real match stands well above the rest
+    assert search() == [items[0]["id"]]
+    conn.close()
