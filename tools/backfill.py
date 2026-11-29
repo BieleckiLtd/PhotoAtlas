@@ -90,15 +90,27 @@ def nas_command(args, *cli: str) -> list[str]:
     return ["ssh", "-o", "BatchMode=yes", args.ssh, remote]
 
 
-def run_nas(args, cli: list[str], stdin=None, stdout=None) -> subprocess.CompletedProcess:
+def run_nas(args, cli: list[str], stdin_path: Path | None = None, stdout_path: Path | None = None) -> str:
+    """Run a photoatlas command on the NAS; retries for a few minutes (network blips, package restarts)."""
     env = dict(os.environ, PYTHONPATH=str(ROOT / "backend"))
-    r = subprocess.run(nas_command(args, *cli), stdin=stdin, stdout=stdout or subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-    if r.returncode != 0:
+    for attempt in range(1, 11):
+        with open(stdin_path, "rb") if stdin_path else open(os.devnull, "rb") as fin, \
+                open(stdout_path, "wb") if stdout_path else open(os.devnull, "wb") as fout:
+            r = subprocess.run(
+                nas_command(args, *cli), stdin=fin, stdout=fout if stdout_path else subprocess.PIPE,
+                stderr=subprocess.PIPE, env=env,
+            )
+        if r.returncode == 0:
+            return "" if stdout_path else r.stdout.decode(errors="replace").strip()
         err = r.stderr.decode(errors="replace").strip()
         if "a password is required" in err or "not allowed" in err or "may not run sudo" in err:
-            err += "\n\nThe NAS does not allow this yet; see the sudoers line at the top of tools/backfill.py."
-        raise SystemExit(f"NAS command failed ({' '.join(cli)}):\n{err}")
-    return r
+            raise SystemExit(
+                f"NAS command failed ({' '.join(cli)}):\n{err}\n\n"
+                "The NAS does not allow this yet; see the sudoers line at the top of tools/backfill.py."
+            )
+        print(f"  NAS command failed (attempt {attempt}/10), retrying in 30s: {err.splitlines()[-1] if err else r.returncode}")
+        time.sleep(30)
+    raise SystemExit(f"NAS command kept failing ({' '.join(cli)}):\n{err}")
 
 
 def fmt_duration(sec: float) -> str:
@@ -120,7 +132,8 @@ def main() -> int:
     where.add_argument("--local-config", help="(testing) use a PhotoAtlas config on this PC instead of the NAS")
     ap.add_argument("--remote-bin", default=REMOTE_BIN, help="photoatlas command on the NAS")
     ap.add_argument("--sudo-user", default="PhotoAtlas", help="run it as this NAS user ('' = no sudo)")
-    ap.add_argument("--batch", type=int, default=500, help="photos per round trip")
+    ap.add_argument("--batch", type=int, default=500, help="photos fetched from the NAS at a time")
+    ap.add_argument("--send-every", type=int, default=100, help="send results back after this many photos")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--only", choices=["ocr", "embed"], help="work on one queue only")
     ap.add_argument("--max-batches", type=int, default=0, help="stop after this many batches (0 = until done)")
@@ -135,6 +148,7 @@ def main() -> int:
     failed: set[int] = set()
     started = time.monotonic()
     totals = {"ocr": 0, "embed": 0}
+    rate_t0, rate_done = None, 0  # photos finished since the models loaded, for the time left
     batch_no = 0
     try:
         while not args.max_batches or batch_no < args.max_batches:
@@ -144,14 +158,14 @@ def main() -> int:
             tar_path = bdir / "export.tar"
             cli = ["backfill-export", "--limit", str(args.batch)] + (["--only", args.only] if args.only else [])
             t0 = time.monotonic()
-            with open(tar_path, "wb") as fh:
-                run_nas(args, cli, stdout=fh)
+            run_nas(args, cli, stdout_path=tar_path)
             manifest = read_export(tar_path, bdir / "files")
+            tar_path.unlink()
             t_export = time.monotonic() - t0
             items = [it for it in manifest["items"] if it["id"] not in failed]
-            pending = manifest["pending"]
+            left = dict(manifest["pending"])
             if batch_no == 1:
-                print(f"NAS queue: text recognition {pending['ocr']:,} · visual search {pending['embed']:,} photos")
+                print(f"NAS queue: text recognition {left['ocr']:,} · visual search {left['embed']:,} photos")
             if not items:
                 print("Nothing left to do." if not manifest["items"] else "Only photos that failed here are left.")
                 break
@@ -174,10 +188,17 @@ def main() -> int:
                 )
                 pool_key = key
 
+            # Results go back every --send-every photos so the app's progress moves steadily;
+            # the workers keep going while a part is uploaded.
             t1 = time.monotonic()
             ocr_results, vectors, errors = [], [], []
+            sent = {"ocr": 0, "embed": 0}
+            n_failed = part = 0
             base = str(bdir / "files")
-            for res in pool.map(_work, items, [base] * len(items), chunksize=2):
+            for i, res in enumerate(pool.map(_work, items, [base] * len(items), chunksize=2), 1):
+                if rate_t0 is None:
+                    rate_t0 = time.monotonic()
+                rate_done += 1
                 it = res["item"]
                 if res["ocr"] is not None:
                     ocr_results.append({"id": it["id"], "size": it["size"], "mtime": it["mtime"], **res["ocr"]})
@@ -186,29 +207,39 @@ def main() -> int:
                 if res["errors"]:
                     errors += res["errors"]
                     failed.add(it["id"])
+                    n_failed += 1
+                if (i % args.send_every and i < len(items)) or not (ocr_results or vectors):
+                    continue
+                part += 1
+                res_path = bdir / f"results{part}.npz"
+                with open(res_path, "wb") as fh:
+                    write_results(fh, ocr_results, embed_cfg["model"] if embed_cfg else None, vectors)
+                nas_says = run_nas(args, ["backfill-import", "-"], stdin_path=res_path)
+                res_path.unlink()
+                sent["ocr"] += len(ocr_results)
+                sent["embed"] += len(vectors)
+                left = {"ocr": max(0, left["ocr"] - len(ocr_results)), "embed": max(0, left["embed"] - len(vectors))}
+                ocr_results, vectors = [], []
+                rate = (rate_done - 1) / max(1e-6, time.monotonic() - rate_t0)
+                eta = max(left.values()) / rate if rate > 0 else 0
+                print(
+                    f"  {i}/{len(items)} sent · left: text {left['ocr']:,}, visual {left['embed']:,} · "
+                    f"{rate * 60:.0f} photos/min · about {fmt_duration(eta)} to go · NAS: {nas_says}",
+                    flush=True,
+                )
             t_work = time.monotonic() - t1
 
-            res_path = bdir / "results.npz"
-            with open(res_path, "wb") as fh:
-                write_results(fh, ocr_results, embed_cfg["model"] if embed_cfg else None, vectors)
-            with open(res_path, "rb") as fh:
-                r = run_nas(args, ["backfill-import", "-"], stdin=fh)
-            totals["ocr"] += len(ocr_results)
-            totals["embed"] += len(vectors)
+            totals["ocr"] += sent["ocr"]
+            totals["embed"] += sent["embed"]
             for e in errors[:5]:
                 print(f"  ! {e}")
-            left_ocr = max(0, pending["ocr"] - len(ocr_results))
-            left_emb = max(0, pending["embed"] - len(vectors))
-            rate = (totals["ocr"] + totals["embed"]) / max(1e-6, time.monotonic() - started)
-            eta = (left_ocr + left_emb) / rate if rate else 0
             print(
-                f"Batch {batch_no}: {len(items)} photos — text {len(ocr_results)}, visual {len(vectors)}"
-                f"{f', {len(errors)} failed' if errors else ''} · download {t_export:.0f}s, work {t_work:.0f}s · "
-                f"left: text {left_ocr:,}, visual {left_emb:,} · about {fmt_duration(eta)} to go"
+                f"Batch {batch_no}: {len(items)} photos — text {sent['ocr']}, visual {sent['embed']}"
+                f"{f', {n_failed} failed' if n_failed else ''} · download {t_export:.0f}s, work {t_work:.0f}s",
+                flush=True,
             )
-            print(f"  NAS: {r.stdout.decode(errors='replace').strip()}")
             shutil.rmtree(bdir, ignore_errors=True)
-            if not ocr_results and not vectors:
+            if not sent["ocr"] and not sent["embed"]:
                 print("Nothing in this batch could be done here; stopping.")
                 break
     except KeyboardInterrupt:

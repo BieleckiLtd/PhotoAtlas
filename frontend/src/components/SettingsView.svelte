@@ -107,7 +107,8 @@
     run(api.uninstallSemantic, () => 'Deleted.');
   }
 
-  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 100);
+  // One decimal: on a NAS 1% of a big library can take hours.
+  const pct1 = (a, b) => (b ? Math.floor((a / b) * 1000) / 10 : 100);
   const mb = (bytes) => `${(bytes / 1e6).toFixed(0)} MB`;
   const sem = $derived(status?.semantic || null);
   const dl = $derived(sem?.download || null);
@@ -119,14 +120,10 @@
     if (downloading) return `Downloading · ${dlPct}%`;
     if (!sem.enabled) return 'Off';
     if (!sem.installed) return dl?.state === 'error' ? 'Download failed' : 'Not downloaded';
-    // The NAS finishes text recognition first, then starts on this.
-    if (sem.pending && !sem.running && status.ocr_running) return 'Waiting for text recognition';
-    if (sem.pending) return `Getting photos ready · ${pct(sem.done, total)}%`;
+    if (sem.pending) return `Getting photos ready · ${pct1(sem.done, total)}%`;
     return 'On';
   });
 
-  // One decimal: on a NAS 1% of a big library can take hours.
-  const pct1 = (a, b) => (b ? Math.floor((a / b) * 1000) / 10 : 100);
   const ocrTotal = $derived(status ? status.ocr_done + status.ocr_pending + status.ocr_failed : 0);
   const ocrDone = $derived(status ? status.ocr_done + status.ocr_failed : 0);
   const ocrText = $derived.by(() => {
@@ -193,7 +190,7 @@
           </div>
         {:else if sem.enabled && sem.installed}
           <div class="row col">
-            <div class="bar"><div class="fill" style="width: {pct(sem.done, total)}%"></div></div>
+            <div class="bar"><div class="fill" style="width: {pct1(sem.done, total)}%"></div></div>
             <span class="muted small">
               {sem.done.toLocaleString()} of {total.toLocaleString()} photos ready{sem.failed ? ` · ${sem.failed.toLocaleString()} skipped` : ''}
             </span>
