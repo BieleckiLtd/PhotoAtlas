@@ -1,84 +1,74 @@
 # PhotoAtlas
 
-Self-hosted photo browser for a Synology NAS: your Synology Photos library **on a map**
-(clustered thumbnails like the iPhone "Places" view) and **keyword search** across text
-visible in photos (OCR), place names, folders, file names and dates — diacritic-insensitive
-("wroclaw" finds "Wrocław") — plus **optional on-NAS AI visual search** (opt-in inside the app).
-Native DSM 7.2+ package; photo folders are accessed **read-only**.
+Self-hosted photo map and OCR search browser for **Synology DSM 7.2+**. Browse your photos on a clustered **Places map**, search by **text visible in photos (OCR)**, place names, folders, filenames, and dates (diacritic-insensitive), and optionally enable **on-NAS AI visual search** in the UI. Native `.spk` package — **read-only** on your photo folders, signs in with existing DSM accounts (including 2FA).
 
-See [docs/DEPLOY.md](docs/DEPLOY.md) for installing on your Synology NAS.
+| Places map | Photo viewer with OCR text highlight & mini-map |
+| :---: | :---: |
+| ![PhotoAtlas Places map view](docs/screenshots/map-view.png) | ![PhotoAtlas photo viewer with OCR match and mini-map](docs/screenshots/ocr-viewer.png) |
 
-## How it works
+<sub>*Screenshots use public-domain (CC0) images from Wikimedia Commons.*</sub>
 
-```
-backend/photoatlas/   Python 3.12 + FastAPI
-  scanner.py          incremental read-only scan (size+mtime), Live Photo pairing, deletions
-  metadata.py         EXIF date/GPS (JPEG, HEIC via pillow-heif, PNG, TIFF…), filename/mtime fallback
-  mp4meta.py          MOV/MP4 creation time, duration, size, GPS (©xyz / Apple ISO6709 keys)
-  geocode.py          offline reverse geocoding (GeoNames, 0.5° grid; district → city)
-  ocr.py              RapidOCR (PP-OCR ONNX, Latin model) in a low-priority subprocess
-  embed.py            optional EmbeddingGemma 2 visual search (opt-in in-app download + indexing)
-  thumbs.py           reuses Synology @eaDir thumbnails / video previews, cache fallback
-  db.py, search.py    SQLite + FTS5 + hybrid reciprocal rank fusion
-  auth.py             DSM login (+2FA) via SYNO.API.Auth (auto-detects local DSM port/HTTPS)
-  api.py              JSON API, file serving with range requests, security headers
-frontend/             Svelte 5 + Leaflet + Supercluster, PWA (built into backend/photoatlas/static)
-spk/                  DSM 7 package skeleton (INFO, scripts, privilege/resource, port-config, wizard, UI entry)
-tools/                build_spk.py, fetch_geonames.py, fetch_ocr_models.py, make_icons.py,
-                      make_sample_library.py
-```
+## Requirements
 
-Each DSM user signs in with their existing Synology account (including 2FA) and sees the
-shared space(s) plus their own `homes/<user>/Photos`. Live Photo `.MOV` halves are hidden
-and played from the photo's **LIVE** button.
+- **Synology DSM 7.2+** on a 64-bit Intel/AMD (**`x86_64`**) or 64-bit ARM (**`aarch64` / `armv8`**) NAS.
+- **Self-contained package:** no Docker, Python, or root access needed (~250 MB disk space; +520 MB if you enable optional AI visual search).
+- **Synology Photos is optional:** PhotoAtlas works with any shared folder and reuses Synology Photos' `@eaDir` thumbnails/video previews when present.
+- **Offline by default:** scanning, reverse geocoding, and OCR run locally. Your browser loads OpenStreetMap tiles by default (configurable below); internet on the NAS is only used if you download the optional AI model.
 
-### Optional AI Visual Search
+## Install on Synology
 
-To keep the Synology package lightweight (~190 MB), the EmbeddingGemma 2 visual search model
-is not bundled in the `.spk`. DSM administrators can opt in at any time from **Library → ⋯ →
-Visual search (optional AI)** to download the open-source q8 ONNX model (~520 MB) directly
-onto the NAS and remove it again whenever they wish. Everything runs locally on the NAS.
+1. **Download** the `.spk` for your NAS CPU (`x86_64` or `aarch64`) from [GitHub Releases](https://github.com/BieleckiLtd/PhotoAtlas/releases).
+2. **Install** via **Package Center → Manual Install** and confirm your Homes folder (`/volume1/homes`) and optional Shared space folder (`/volume1/photo`) in the wizard.
+3. **Grant Read-only permission** to the **`PhotoAtlas`** system user:
+   - Open **Control Panel → Shared Folder** → select `photo` (and `homes`) → **Edit → Permissions**.
+   - Switch *Local users* to **System internal user**, grant **PhotoAtlas** **Read only**, and save.
+   - *(Note: any folder in `shared_dirs` is visible to all PhotoAtlas users; leave it blank for personal spaces only.)*
+4. **Open & sign in** via Package Center, DSM Main Menu, or `http://<your-NAS-IP>:8771` using your normal DSM username, password, and 2FA code.
 
-## Development (Windows / macOS / Linux)
+- **HTTPS / Remote access (recommended):** Do not forward port `8771`. Create a reverse proxy in **Control Panel → Login Portal → Advanced → Reverse Proxy** pointing your HTTPS domain to `http://127.0.0.1:8771` (also required for iOS/Android PWA install).
+- **Optional AI visual search:** Sign in as a DSM admin, open **Library → ⋯ → Visual search (optional AI)**, and click **Install & enable (~520 MB)** to download EmbeddingGemma 2 locally (can be removed anytime).
 
-Requires **Python 3.12+** and **Node.js 20+**. On macOS/Linux replace `.venv\Scripts\python`
-with `.venv/bin/python`.
+## Optional Advanced Settings
 
-```powershell
-python -m venv .venv
-.venv\Scripts\python -m pip install -e "backend[dev]"
-.venv\Scripts\python tools\fetch_geonames.py        # resources/geonames.sqlite (~19 MB)
-.venv\Scripts\python tools\fetch_ocr_models.py      # resources/models/*.onnx (~17 MB)
-.venv\Scripts\python tools\make_sample_library.py   # dev/library with ~190 fake photos
-cd frontend; npm install; npm run build; cd ..
-.venv\Scripts\python -m photoatlas --config dev/photoatlas.dev.toml serve
-```
+Edit `/var/packages/PhotoAtlas/var/photoatlas.toml` over SSH (preserved across upgrades), then **restart PhotoAtlas in Package Center**:
 
-Open http://localhost:8771 and sign in as `demo` / `demo` (or `anna` / `anna`): dev mode
-uses the users from `dev/photoatlas.dev.toml` instead of DSM. For UI work with hot reload
-run `npm run dev` in `frontend/` (proxies `/api` to port 8771) and open http://localhost:5173.
+```toml
+[server]
+host = "127.0.0.1"                                       # bind localhost only if behind DSM Reverse Proxy
+port = 8771
+trusted_proxies = ["127.0.0.1", "::1"]                   # add your proxy IP if using an external reverse proxy
+tile_url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"  # swap in a self-hosted or custom tile server
 
-Tests: `.venv\Scripts\pytest backend\tests` (the real-OCR test runs when the models are
-present; select/skip it with `-m ocr` / `-m "not ocr"`).
+[library]
+shared_dirs = ["/volume1/photo"]                         # multiple folders allowed, or [] for personal spaces only
+homes_dir = "/volume1/homes"                             # set "" to disable personal spaces
+personal_subdir = "Photos"                               # <homes_dir>/<user>/<personal_subdir>
+scan_interval_minutes = 30
+timezone = ""                                            # IANA zone (e.g. "Europe/Warsaw") for video timestamps; "" = NAS zone
+exclude_dirs = ["@eaDir", "#recycle", "#snapshot", "@tmp", ".@__thumb", "@Recycle"]
 
-CLI: `python -m photoatlas --config <toml> {serve|scan|status|ocr-test IMG|rebuild-fts}`.
+[auth]
+allowed_users = []                                       # e.g. ["alice", "bob"]; empty = every DSM user
+admins = []                                              # extra admins (DSM "administrators" group is always admin)
+dsm_url = "auto"                                         # auto-detects local DSM port/HTTPS, or set e.g. "https://127.0.0.1:5001"
+session_days = 30
+cookie_secure = "auto"                                   # "auto" | "always" | "never"
 
-## Building the Synology NAS package (.spk)
+[ocr]
+enabled = true
+threads = 1                                              # increase (e.g. 2–4) on faster CPUs
+min_score = 0.6                                          # OCR confidence threshold (0.0–1.0)
+max_side = 1600                                          # max image edge (px) passed to OCR
 
-```powershell
-.venv\Scripts\python tools\build_spk.py --arch x86_64
-.venv\Scripts\python tools\build_spk.py --arch aarch64
+[semantic]
+enabled = false                                          # also toggleable in the web UI
+threads = 1
+image_tokens = 70                                        # 70 | 140 | 280 (higher = more detail, ~2x slower per step)
+unload_after_minutes = 30                                # free RAM when idle
 ```
 
-Bundles a portable CPython (`python-build-standalone`), Linux wheels for the NAS platform,
-the app, the web UI, OCR models and the GeoNames database into
-`dist/PhotoAtlas-<arch>-<version>.spk`. Requires DSM 7.2+ (glibc ≥ 2.28 for onnxruntime).
+**Maintenance CLI (SSH):** `sudo -u PhotoAtlas photoatlas {status|scan|rebuild-fts}` — logs and SQLite index are stored in `/var/packages/PhotoAtlas/var/`.
 
-## Data & Licences
+## License
 
-PhotoAtlas is released under the [MIT License](LICENSE).
-
-- Place names: [GeoNames](https://www.geonames.org) (CC BY 4.0)
-- Map tiles: © OpenStreetMap contributors
-- OCR models: PaddleOCR (Apache-2.0) via RapidOCR
-- Optional visual search model: EmbeddingGemma 2 ONNX (Apache-2.0)
+[MIT](LICENSE) — uses [GeoNames](https://www.geonames.org) (CC BY 4.0), © [OpenStreetMap](https://www.openstreetmap.org/copyright), PaddleOCR/RapidOCR (Apache-2.0), and optional EmbeddingGemma 2 (Apache-2.0). See [docs/DEPLOY.md](docs/DEPLOY.md) for building `.spk` packages from source.
