@@ -1,7 +1,6 @@
 <script>
   import { api } from '../lib/api.js';
-  import { session, ui } from '../lib/state.svelte.js';
-  import Icon from './Icon.svelte';
+  import { session } from '../lib/state.svelte.js';
 
   let { active } = $props();
   let status = $state(null);
@@ -79,7 +78,6 @@
 
 <div class="page">
   <header class="head">
-    <button class="back" onclick={() => (ui.tab = 'library')}><Icon name="left" size={20} stroke={2.4} /> Library</button>
     <h1>Settings</h1>
   </header>
 
@@ -148,19 +146,10 @@
     max-width: 720px;
   }
   .head {
-    padding: 8px 16px 6px;
-  }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    margin-left: -6px;
-    padding: 6px 6px 6px 0;
-    color: var(--accent);
-    font-size: 16px;
+    padding: 14px 16px 6px;
   }
   h1 {
-    margin: 4px 0 0;
+    margin: 0;
     font-size: 32px;
     font-weight: 800;
     letter-spacing: -0.02em;

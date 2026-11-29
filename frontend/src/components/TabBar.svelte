@@ -1,12 +1,13 @@
 <script>
-  import { ui } from '../lib/state.svelte.js';
+  import { session, ui } from '../lib/state.svelte.js';
   import Icon from './Icon.svelte';
 
-  const tabs = [
+  const tabs = $derived([
     { id: 'library', label: 'Library', icon: 'photos' },
     { id: 'map', label: 'Places', icon: 'map' },
     { id: 'search', label: 'Search', icon: 'search' },
-  ];
+    ...(session.user?.admin ? [{ id: 'settings', label: 'Settings', icon: 'settings' }] : []),
+  ]);
 </script>
 
 <nav class="tabbar" aria-label="Sections">

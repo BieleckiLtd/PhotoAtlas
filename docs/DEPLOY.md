@@ -54,7 +54,7 @@ PhotoAtlas listens on port `8771` (`8771/tcp` is registered in **Control Panel �
 
 To keep the `.spk` lightweight (~190 MB), the AI visual search model is **opt-in**:
 
-1. Sign in as a DSM administrator and open **Library → ⚙ (Settings)**.
+1. Sign in as a DSM administrator and open the **Settings** tab (bottom bar).
 2. Under **Visual search (AI)**, click **Install & enable (~520 MB)**.
 3. PhotoAtlas downloads the open-source EmbeddingGemma 2 (q8 ONNX) model from Hugging Face into
    `/var/packages/PhotoAtlas/var/models/embeddinggemma-2` and indexes photos in the background.
