@@ -23,7 +23,6 @@ export const ui = $state({
 export const selection = $state({ active: false, scope: null });
 export const selected = new SvelteSet();
 
-// The tab bar shows 'settings' to admins only.
 const TABS = ['map', 'library', 'search', 'settings'];
 
 export function hasFilters(f = ui.filters) {

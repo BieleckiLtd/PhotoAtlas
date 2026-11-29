@@ -1,11 +1,17 @@
 <script>
+  import { untrack } from 'svelte';
+  import { ext } from '@ext';
   import { api } from '../lib/api.js';
   import { session } from '../lib/state.svelte.js';
+  import { appUpdate, applyUpdate, checkForUpdate } from '../lib/updater.svelte.js';
+  import Icon from './Icon.svelte';
 
   let { active } = $props();
   let status = $state(null);
   let busy = $state(false);
   let note = $state('');
+  let accountBusy = $state(false);
+  let libNote = $state('');
 
   async function refresh() {
     try {
@@ -16,13 +22,56 @@
     }
   }
 
-  // Poll only while the page is on screen (download and indexing progress).
+  // Poll only while the page is on screen (scan, download and indexing progress).
   $effect(() => {
-    if (!active || !session.user?.admin) return;
+    if (!active) return;
+    untrack(() => checkForUpdate());
     refresh();
     const timer = setInterval(refresh, 3000);
     return () => clearInterval(timer);
   });
+
+  async function rescan() {
+    accountBusy = true;
+    try {
+      await api.rescan();
+      libNote = 'Rescan started.';
+      setTimeout(refresh, 1000);
+    } catch (e) {
+      libNote = e.message;
+    } finally {
+      accountBusy = false;
+    }
+  }
+
+  async function logout() {
+    accountBusy = true;
+    libNote = '';
+    try {
+      await api.logout();
+    } catch (e) {
+      if (e?.status !== 401) {
+        libNote = e?.message || 'Sign-out failed. Please try again.';
+        accountBusy = false;
+        return;
+      }
+    }
+    try {
+      for (const key of await caches.keys()) await caches.delete(key);
+    } catch {
+      /* no Cache API */
+    }
+    try {
+      localStorage.removeItem('pa.recent');
+      localStorage.removeItem('pa.mapView');
+    } catch {
+      /* storage unavailable */
+    }
+    session.user = null;
+    location.hash = '#/map';
+  }
+
+  const lastScan = $derived(status?.last_scan ? new Date(status.last_scan * 1000).toLocaleString() : 'never');
 
   async function run(fn, done) {
     busy = true;
@@ -93,9 +142,38 @@
     <h1>Settings</h1>
   </header>
 
-  {#if !session.user.admin}
-    <p class="empty">Only administrators can change settings.</p>
-  {:else}
+  <h2>Account</h2>
+  <section class="group">
+    <div class="row">
+      <span>{session.user.username}</span>
+      <span class="muted">{session.user.spaces.map((s) => s.label).join(' · ')}</span>
+    </div>
+    <div class="actions">
+      {#if ext.StatusActions}<ext.StatusActions />{/if}
+      <button class="danger" onclick={logout} disabled={accountBusy}><Icon name="logout" size={18} /> Sign out</button>
+    </div>
+  </section>
+
+  <h2>Library</h2>
+  <section class="group">
+    {#if !status}
+      <p class="row muted">Loading…</p>
+    {:else}
+      <div class="row"><span>Photos</span><b>{status.images.toLocaleString()}</b></div>
+      <div class="row"><span>Videos</span><b>{status.videos.toLocaleString()}</b></div>
+      <div class="row"><span>With location</span><b>{status.with_location.toLocaleString()}</b></div>
+      <div class="row"><span>Last scan</span><b>{status.scan.running ? 'Scanning now…' : lastScan}</b></div>
+      {#if !status.geocoder}<div class="row"><span>Place names</span><b class="warn">Not installed</b></div>{/if}
+      {#if session.user.admin}
+        <div class="actions">
+          <button onclick={rescan} disabled={accountBusy}><Icon name="refresh" size={18} /> Rescan library</button>
+        </div>
+      {/if}
+    {/if}
+  </section>
+  {#if libNote}<p class="foot">{libNote}</p>{/if}
+
+  {#if session.user.admin}
     <h2>Visual search</h2>
     <section class="group">
       <p class="desc">Find photos by what’s in them, like “donkey” or “sunset”.</p>
@@ -142,28 +220,45 @@
     </section>
     <p class="foot">This runs slowly in the background, so a big library can take days. Photos show up in search as they’re ready.</p>
     {#if note}<p class="foot">{note}</p>{/if}
-
-    <h2>Text recognition</h2>
-    <section class="group">
-      <p class="desc">Finds text in photos, like signs, menus and documents.</p>
-      {#if !status}
-        <p class="row muted">Loading…</p>
-      {:else}
-        <div class="row">
-          <span>Status</span>
-          <b>{ocrText}</b>
-        </div>
-        {#if status.ocr_enabled}
-          <div class="row col">
-            <div class="bar"><div class="fill" style="width: {pct1(ocrDone, ocrTotal)}%"></div></div>
-            <span class="muted small">
-              {ocrDone.toLocaleString()} of {ocrTotal.toLocaleString()} photos done · {status.with_text.toLocaleString()} with text
-            </span>
-          </div>
-        {/if}
-      {/if}
-    </section>
   {/if}
+
+  <h2>Text recognition</h2>
+  <section class="group">
+    <p class="desc">Finds text in photos, like signs, menus and documents.</p>
+    {#if !status}
+      <p class="row muted">Loading…</p>
+    {:else}
+      <div class="row">
+        <span>Status</span>
+        <b>{ocrText}</b>
+      </div>
+      {#if status.ocr_enabled}
+        <div class="row col">
+          <div class="bar"><div class="fill" style="width: {pct1(ocrDone, ocrTotal)}%"></div></div>
+          <span class="muted small">
+            {ocrDone.toLocaleString()} of {ocrTotal.toLocaleString()} photos done · {status.with_text.toLocaleString()} with text
+          </span>
+        </div>
+      {/if}
+    {/if}
+  </section>
+
+  <h2>App</h2>
+  <section class="group">
+    <div class="row">
+      <span>Version</span>
+      <b>{status?.version ?? '…'}</b>
+    </div>
+    {#if appUpdate.available}
+      <div class="actions">
+        <button class="primary" onclick={() => applyUpdate()} disabled={appUpdate.applying}>
+          <Icon name="refresh" size={18} />
+          {appUpdate.applying ? 'Updating…' : 'Update app'}
+        </button>
+      </div>
+    {/if}
+  </section>
+  <p class="foot"><a href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Licenses</a></p>
 </div>
 
 <style>
@@ -251,6 +346,9 @@
     border-top: 0.5px solid var(--separator);
   }
   .actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 8px 14px;
     border-radius: 10px;
     background: var(--fill);
@@ -273,9 +371,7 @@
     line-height: 1.4;
     color: var(--text-secondary);
   }
-  .empty {
-    padding: 32px 24px;
-    text-align: center;
-    color: var(--text-secondary);
+  .foot a {
+    color: inherit;
   }
 </style>

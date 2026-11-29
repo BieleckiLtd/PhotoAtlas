@@ -5,7 +5,6 @@
   import { formatCount } from '../lib/format.js';
   import { session, selection, openViewer, beginSelection } from '../lib/state.svelte.js';
   import PhotoGrid from './PhotoGrid.svelte';
-  import StatusPanel from './StatusPanel.svelte';
   import Icon from './Icon.svelte';
 
   const PAGE = 300;
@@ -15,7 +14,6 @@
   let years = $state.raw([]);
   let year = $state('');
   let space = $state('all');
-  let menuOpen = $state(false);
   let error = $state('');
   let loading = false;
   let seq = 0;
@@ -81,15 +79,11 @@
       {#if ext.canSelect?.(session.config) && items.length && !selection.active}
         <button class="select" onclick={() => beginSelection(() => items)}>Select</button>
       {/if}
-      <button class="menu" aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
-        <Icon name="more" size={22} stroke={3} />
+      <button class="menu" aria-label="Refresh" onclick={reset}>
+        <Icon name="refresh" size={20} stroke={2.2} />
       </button>
     </div>
   </header>
-
-  {#if menuOpen}
-    <StatusPanel onclose={() => (menuOpen = false)} onrefresh={reset} />
-  {/if}
 
   <div class="chips" role="toolbar" aria-label="Filter library">
     {#if hasBothSpaces}
