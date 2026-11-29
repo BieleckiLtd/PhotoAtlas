@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 # In the repo this is <repo>/, inside the .spk it is <target>/ — both keep
@@ -19,7 +19,7 @@ _build_cache: tuple[tuple[tuple[int, int] | None, ...], dict[str, str | None]] |
 
 
 def app_version() -> str:
-    """Installed package version (e.g. '0.1.0-0042' in an .spk, or __version__ in dev)."""
+    """Installed package version (e.g. '1.0.0-0042' in an .spk, or __version__ in dev)."""
     try:
         text = (PACKAGE_DIR / "_build.txt").read_text(encoding="utf-8").strip()
         if text:
