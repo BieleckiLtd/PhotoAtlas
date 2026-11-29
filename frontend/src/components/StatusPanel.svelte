@@ -102,14 +102,14 @@
       <div><dt>Last scan</dt><dd>{status.scan.running ? 'scanning now…' : lastScan}</dd></div>
       {#if sem}
         <div>
-          <dt>Visual search (AI)</dt>
+          <dt>Visual search</dt>
           <dd>
             {#if dl?.state === 'downloading'}
               downloading {dlPct}%
             {:else if !sem.enabled}
-              {sem.installed ? 'off (installed)' : 'off (optional)'}
+              off
             {:else if !sem.installed}
-              {dl?.state === 'error' ? 'download failed' : 'not installed'}
+              {dl?.state === 'error' ? 'download failed' : 'not downloaded'}
             {:else}
               {pct(sem.done, sem.done + sem.pending)}%{sem.running ? ' · indexing' : ''}
             {/if}

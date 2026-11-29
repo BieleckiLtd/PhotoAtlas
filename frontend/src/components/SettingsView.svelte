@@ -43,20 +43,19 @@
     if (
       !sem?.installed &&
       !confirm(
-        'Enable visual AI search?\n\n' +
-          'This downloads the open-source EmbeddingGemma 2 model (~520 MB) from Hugging Face to your NAS so you can search photos by visual content (e.g. "sunset", "dog"). Everything runs locally on your NAS.'
+        'Turn on visual search?\n\nThis downloads about 520 MB to your NAS. Your photos never leave it.'
       )
     ) {
       return;
     }
-    run(api.enableSemantic, (s) => (s.installed ? 'Visual search enabled.' : 'Downloading visual search model…'));
+    run(api.enableSemantic, (s) => (s.installed ? 'Visual search is on.' : 'Downloading…'));
   }
 
-  const disable = () => run(api.disableSemantic, () => 'Visual search disabled.');
+  const disable = () => run(api.disableSemantic, () => 'Visual search is off.');
 
   function uninstall() {
-    if (!confirm('Remove the downloaded visual search model (~520 MB) and its vectors from the NAS?')) return;
-    run(api.uninstallSemantic, () => 'Visual search model removed.');
+    if (!confirm('Delete visual search from your NAS?\n\nThis frees about 520 MB. Turning it on again later downloads it again and starts over.')) return;
+    run(api.uninstallSemantic, () => 'Deleted.');
   }
 
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 100);
@@ -68,10 +67,12 @@
   const total = $derived(sem ? sem.done + sem.pending + sem.failed : 0);
   const statusText = $derived.by(() => {
     if (!sem) return '';
-    if (downloading) return `Downloading model · ${dlPct}%`;
-    if (!sem.enabled) return sem.installed ? 'Off (model installed)' : 'Off';
-    if (!sem.installed) return dl?.state === 'error' ? 'Model download failed' : 'Model not installed';
-    if (sem.pending) return `Indexing · ${pct(sem.done, total)}%${sem.running ? '' : ' (waiting)'}`;
+    if (downloading) return `Downloading · ${dlPct}%`;
+    if (!sem.enabled) return 'Off';
+    if (!sem.installed) return dl?.state === 'error' ? 'Download failed' : 'Not downloaded';
+    // The NAS finishes text recognition first, then starts on this.
+    if (sem.pending && !sem.running && status.ocr_running) return 'Waiting for text recognition';
+    if (sem.pending) return `Getting photos ready · ${pct(sem.done, total)}%`;
     return 'On';
   });
 </script>
@@ -84,12 +85,9 @@
   {#if !session.user.admin}
     <p class="empty">Only administrators can change settings.</p>
   {:else}
-    <h2>Visual search (AI)</h2>
+    <h2>Visual search</h2>
     <section class="group">
-      <p class="desc">
-        Find photos by what is in them — “donkey”, “osioł”, “sunset” — not only by places, dates and text. The
-        open-source EmbeddingGemma 2 model runs entirely on your NAS.
-      </p>
+      <p class="desc">Find photos by what’s in them, like “donkey” or “sunset”.</p>
       {#if !sem}
         <p class="row muted">Loading…</p>
       {:else}
@@ -98,17 +96,17 @@
           <b class:warn={dl?.state === 'error'}>{statusText}</b>
         </div>
         {#if downloading}
-          <div class="row col" aria-label="Model download progress">
+          <div class="row col" aria-label="Download progress">
             <div class="bar"><div class="fill" style="width: {dlPct}%"></div></div>
             <span class="muted small">
-              {dl.total ? `${mb(dl.downloaded)} / ${mb(dl.total)}` : mb(dl.downloaded)}{dl.file ? ` · ${dl.file}` : ''}
+              {dl.total ? `${mb(dl.downloaded)} of ${mb(dl.total)}` : mb(dl.downloaded)}
             </span>
           </div>
         {:else if sem.enabled && sem.installed}
           <div class="row col">
             <div class="bar"><div class="fill" style="width: {pct(sem.done, total)}%"></div></div>
             <span class="muted small">
-              {sem.done.toLocaleString()} of {total.toLocaleString()} photos indexed{sem.failed ? ` · ${sem.failed.toLocaleString()} failed` : ''}
+              {sem.done.toLocaleString()} of {total.toLocaleString()} photos ready{sem.failed ? ` · ${sem.failed.toLocaleString()} skipped` : ''}
             </span>
           </div>
         {/if}
@@ -120,21 +118,18 @@
             <button onclick={disable} disabled={busy}>Cancel download</button>
           {:else if !sem.enabled || !sem.installed}
             <button class="primary" onclick={enable} disabled={busy}>
-              {sem.installed ? 'Enable visual search' : dl?.state === 'error' ? 'Retry download (~520 MB)' : 'Install & enable (~520 MB)'}
+              {sem.installed ? 'Turn on' : dl?.state === 'error' ? 'Try again' : 'Turn on (520 MB download)'}
             </button>
           {:else}
-            <button onclick={disable} disabled={busy}>Disable</button>
+            <button onclick={disable} disabled={busy}>Turn off</button>
           {/if}
           {#if sem.can_uninstall && !downloading}
-            <button class="danger" onclick={uninstall} disabled={busy}>Remove model</button>
+            <button class="danger" onclick={uninstall} disabled={busy}>Delete download</button>
           {/if}
         </div>
       {/if}
     </section>
-    <p class="foot">
-      Photos are indexed in the background at low priority, so a large library can take a long time on a NAS. Photos
-      appear in search results as soon as they are indexed.
-    </p>
+    <p class="foot">This runs slowly in the background, so a big library can take days. Photos show up in search as they’re ready.</p>
     {#if note}<p class="foot">{note}</p>{/if}
   {/if}
 </div>
