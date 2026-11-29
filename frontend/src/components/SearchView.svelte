@@ -211,6 +211,14 @@
         <li><Icon name="text" size={18} /><span><b>Text in photos</b> — signs, menus, documents, e.g. “apteka”</span></li>
         <li><Icon name="folder" size={18} /><span><b>Folders & files</b> — album folder names, “IMG_1234”</span></li>
         <li><Icon name="calendar" size={18} /><span><b>Dates</b> — “2023”, “2023-07”, “lipiec”, “july”</span></li>
+        {#if session.config?.semantic_ready}
+          <li><Icon name="camera" size={18} /><span><b>Objects & scenes</b> — “donkey”, “osioł”, “sunset”</span></li>
+        {:else if session.user?.admin}
+          <li>
+            <Icon name="camera" size={18} />
+            <span><b>Objects & scenes</b> — turn on visual search in <button class="link" onclick={() => (ui.tab = 'settings')}>Settings</button></span>
+          </li>
+        {/if}
       </ul>
       <p class="note">Accents don't matter: “lodz” finds “Łódź”.</p>
     </div>
@@ -380,6 +388,10 @@
   .note {
     font-size: 13px;
     color: var(--text-secondary);
+  }
+  .link {
+    color: var(--accent);
+    font-weight: 500;
   }
   .resbar {
     display: flex;

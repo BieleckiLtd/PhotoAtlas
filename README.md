@@ -26,7 +26,7 @@ Self-hosted photo map and OCR search browser for **Synology DSM 7.2+**. Browse y
 4. **Open & sign in** via Package Center, DSM Main Menu, or `http://<your-NAS-IP>:8771` using your normal DSM username, password, and 2FA code.
 
 - **HTTPS / Remote access (recommended):** Do not forward port `8771`. Create a reverse proxy in **Control Panel → Login Portal → Advanced → Reverse Proxy** pointing your HTTPS domain to `http://127.0.0.1:8771` (also required for iOS/Android PWA install).
-- **Optional AI visual search:** Sign in as a DSM admin, open **Library → ⋯ → Visual search (optional AI)**, and click **Install & enable (~520 MB)** to download EmbeddingGemma 2 locally (can be removed anytime).
+- **Optional AI visual search:** Sign in as a DSM admin, open **Library → ⚙ Settings → Visual search (AI)**, and click **Install & enable (~520 MB)** to download EmbeddingGemma 2 locally (can be removed anytime).
 
 ## Optional Advanced Settings
 

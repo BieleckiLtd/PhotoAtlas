@@ -1,5 +1,5 @@
 // Global app state (Svelte 5 runes) + a tiny hash router.
-//   #/map?q=wroclaw   #/library   #/search?q=apteka&from=2023-01
+//   #/map?q=wroclaw   #/library   #/search?q=apteka&from=2023-01   #/settings
 //   #/photo/123   (the photo open in the viewer: every photo has its own link)
 
 import { SvelteSet } from 'svelte/reactivity';
@@ -23,7 +23,8 @@ export const ui = $state({
 export const selection = $state({ active: false, scope: null });
 export const selected = new SvelteSet();
 
-const TABS = ['map', 'library', 'search'];
+// 'settings' is a page of its own, opened from the Library header (not a tab bar button).
+const TABS = ['map', 'library', 'search', 'settings'];
 
 export function hasFilters(f = ui.filters) {
   return Boolean((f.q && f.q.trim()) || f.from || f.to || f.kind || (f.space && f.space !== 'all'));
@@ -61,7 +62,7 @@ function buildHash() {
   }
   const p = new URLSearchParams();
   const f = ui.filters;
-  if (ui.tab !== 'library') {
+  if (ui.tab === 'map' || ui.tab === 'search') {
     if (f.q.trim()) p.set('q', f.q.trim());
     if (f.from) p.set('from', f.from);
     if (f.to) p.set('to', f.to);

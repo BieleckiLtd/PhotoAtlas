@@ -9,7 +9,6 @@
   let { onclose, onrefresh } = $props();
   let status = $state(null);
   let busy = $state(false);
-  let semanticBusy = $state(false);
   let note = $state('');
   let timer;
 
@@ -44,60 +43,6 @@
     }
   }
 
-  async function enableSemantic() {
-    if (
-      !status?.semantic?.installed &&
-      !confirm(
-        'Enable visual AI search?\n\n' +
-          'This downloads the open-source EmbeddingGemma 2 model (~520 MB) from Hugging Face to your NAS so you can search photos by visual content (e.g. "sunset", "dog"). Everything runs locally on your NAS.'
-      )
-    ) {
-      return;
-    }
-    semanticBusy = true;
-    note = '';
-    try {
-      const sem = await api.enableSemantic();
-      if (status) status = { ...status, semantic: sem };
-      note = sem.installed ? 'Visual search enabled.' : 'Downloading visual search model…';
-    } catch (e) {
-      note = e.message;
-    } finally {
-      semanticBusy = false;
-    }
-  }
-
-  async function disableSemantic() {
-    semanticBusy = true;
-    note = '';
-    try {
-      const sem = await api.disableSemantic();
-      if (status) status = { ...status, semantic: sem };
-      if (session.config) session.config.semantic_ready = false;
-      note = 'Visual search disabled.';
-    } catch (e) {
-      note = e.message;
-    } finally {
-      semanticBusy = false;
-    }
-  }
-
-  async function uninstallSemantic() {
-    if (!confirm('Remove the downloaded visual search model (~520 MB) and its vectors from the NAS?')) return;
-    semanticBusy = true;
-    note = '';
-    try {
-      const sem = await api.uninstallSemantic();
-      if (status) status = { ...status, semantic: sem };
-      if (session.config) session.config.semantic_ready = false;
-      note = 'Visual search model removed.';
-    } catch (e) {
-      note = e.message;
-    } finally {
-      semanticBusy = false;
-    }
-  }
-
   async function logout() {
     busy = true;
     note = '';
@@ -126,7 +71,6 @@
   }
 
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 100);
-  const mb = (bytes) => `${(bytes / 1e6).toFixed(0)} MB`;
   const lastScan = $derived(status?.last_scan ? new Date(status.last_scan * 1000).toLocaleString() : 'never');
   const sem = $derived(status?.semantic || null);
   const dl = $derived(sem?.download || null);
@@ -174,42 +118,6 @@
       {/if}
       {#if !status.geocoder}<div><dt>Place names</dt><dd class="warn">not installed</dd></div>{/if}
     </dl>
-
-    {#if sem && session.user.admin}
-      <div class="semantic-box">
-        <div class="semantic-head">
-          <strong>Visual search (optional AI)</strong>
-          <span>Search by photo contents (e.g. "sunset", "dog") locally on your NAS.</span>
-        </div>
-        {#if dl?.state === 'downloading'}
-          <div class="progress-wrap" aria-label="Model download progress">
-            <div class="progress-bar"><div class="progress-fill" style="width: {dlPct}%"></div></div>
-            <span class="progress-text">
-              {dl.total ? `${mb(dl.downloaded)} / ${mb(dl.total)} (${dlPct}%)` : mb(dl.downloaded)}{dl.file ? ` · ${dl.file}` : ''}
-            </span>
-          </div>
-          <div class="semantic-actions">
-            <button onclick={disableSemantic} disabled={semanticBusy}>Cancel download</button>
-          </div>
-        {:else}
-          {#if dl?.state === 'error' && dl.error}
-            <p class="warn-text">Download failed: {dl.error}</p>
-          {/if}
-          <div class="semantic-actions">
-            {#if !sem.enabled || !sem.installed}
-              <button class="primary" onclick={enableSemantic} disabled={semanticBusy}>
-                {sem.installed ? 'Enable visual search' : dl?.state === 'error' ? 'Retry download (~520 MB)' : 'Install & enable (~520 MB)'}
-              </button>
-            {:else}
-              <button onclick={disableSemantic} disabled={semanticBusy}>Disable</button>
-            {/if}
-            {#if sem.can_uninstall}
-              <button class="danger" onclick={uninstallSemantic} disabled={semanticBusy}>Remove model</button>
-            {/if}
-          </div>
-        {/if}
-      </div>
-    {/if}
   {/if}
   <div class="actions">
     {#if appUpdate.available}
@@ -280,77 +188,6 @@
   }
   .warn {
     color: var(--warning);
-  }
-  .semantic-box {
-    margin-top: 12px;
-    padding: 10px 12px;
-    border-radius: 12px;
-    background: var(--fill);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .semantic-head {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .semantic-head strong {
-    font-size: 13px;
-  }
-  .semantic-head span {
-    font-size: 12px;
-    color: var(--text-secondary);
-    line-height: 1.35;
-  }
-  .progress-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .progress-bar {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--separator);
-    overflow: hidden;
-  }
-  .progress-fill {
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.25s ease;
-  }
-  .progress-text {
-    font-size: 12px;
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
-  }
-  .warn-text {
-    margin: 0;
-    font-size: 12px;
-    color: var(--danger);
-  }
-  .semantic-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .semantic-actions button {
-    padding: 7px 11px;
-    border-radius: 9px;
-    background: var(--bg-elevated);
-    color: var(--accent);
-    font-size: 13px;
-    font-weight: 500;
-  }
-  .semantic-actions .primary {
-    background: var(--accent);
-    color: #fff;
-  }
-  .semantic-actions .danger {
-    color: var(--danger);
-  }
-  .semantic-actions button:disabled {
-    opacity: 0.6;
   }
   .actions {
     display: flex;

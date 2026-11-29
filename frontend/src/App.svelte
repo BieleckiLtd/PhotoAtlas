@@ -8,11 +8,12 @@
   import MapView from './components/MapView.svelte';
   import LibraryView from './components/LibraryView.svelte';
   import SearchView from './components/SearchView.svelte';
+  import SettingsView from './components/SettingsView.svelte';
   import Viewer from './components/Viewer.svelte';
   import TabBar from './components/TabBar.svelte';
   import UpdateBanner from './components/UpdateBanner.svelte';
 
-  let visited = $state({ map: false, library: false, search: false });
+  let visited = $state({ map: false, library: false, search: false, settings: false });
 
   $effect(() => {
     visited[ui.tab] = true;
@@ -68,6 +69,9 @@
     </section>
     <section class="view scroll" class:inactive={ui.tab !== 'search'} aria-hidden={ui.tab !== 'search'}>
       {#if visited.search}<SearchView active={ui.tab === 'search'} />{/if}
+    </section>
+    <section class="view scroll" class:inactive={ui.tab !== 'settings'} aria-hidden={ui.tab !== 'settings'}>
+      {#if visited.settings}<SettingsView active={ui.tab === 'settings'} />{/if}
     </section>
   </main>
   {#if selection.active && ext.SelectionBar}

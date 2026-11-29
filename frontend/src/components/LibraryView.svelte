@@ -3,7 +3,7 @@
   import { ext } from '@ext';
   import { api } from '../lib/api.js';
   import { formatCount } from '../lib/format.js';
-  import { session, selection, openViewer, beginSelection } from '../lib/state.svelte.js';
+  import { session, ui, selection, openViewer, beginSelection } from '../lib/state.svelte.js';
   import PhotoGrid from './PhotoGrid.svelte';
   import StatusPanel from './StatusPanel.svelte';
   import Icon from './Icon.svelte';
@@ -80,6 +80,11 @@
     <div class="headbtns">
       {#if ext.canSelect?.(session.config) && items.length && !selection.active}
         <button class="select" onclick={() => beginSelection(() => items)}>Select</button>
+      {/if}
+      {#if session.user.admin}
+        <button class="menu" aria-label="Settings" onclick={() => { menuOpen = false; ui.tab = 'settings'; }}>
+          <Icon name="settings" size={21} />
+        </button>
       {/if}
       <button class="menu" aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
         <Icon name="more" size={22} stroke={3} />
