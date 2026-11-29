@@ -64,6 +64,7 @@
     try {
       localStorage.removeItem('pa.recent');
       localStorage.removeItem('pa.mapView');
+      localStorage.removeItem('pa.sort');
     } catch {
       /* storage unavailable */
     }

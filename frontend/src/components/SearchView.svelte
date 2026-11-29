@@ -11,7 +11,28 @@
   const PAGE = 200;
   const RECENT_KEY = 'pa.recent';
   let q = $state(ui.filters.q);
-  let sort = $state('date_desc');
+  // Best match first unless the user picked another order (remembered on this device). Without
+  // words to match "best" means nothing, so newest.
+  const SORT_KEY = 'pa.sort';
+  const SORTS = ['relevance', 'date_desc', 'date_asc'];
+  let sort = $state(savedSort());
+  function savedSort() {
+    try {
+      const v = localStorage.getItem(SORT_KEY);
+      return SORTS.includes(v) ? v : 'relevance';
+    } catch {
+      return 'relevance';
+    }
+  }
+  function pickSort(v) {
+    sort = v;
+    try {
+      localStorage.setItem(SORT_KEY, v);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+  const effSort = $derived(ui.filters.q.trim() || sort !== 'relevance' ? sort : 'date_desc');
   let items = $state.raw([]);
   let total = $state(null);
   let more = $state(false);
@@ -85,7 +106,7 @@
   // Run the search whenever filters or sort change.
   $effect(() => {
     const f = { ...ui.filters };
-    const s = sort;
+    const s = effSort;
     untrack(() => run(f, s));
   });
 
@@ -125,7 +146,7 @@
     loadingMore = true;
     const mySeq = seq;
     try {
-      const r = await api.photos({ ...ui.filters }, items.length, PAGE, sort);
+      const r = await api.photos({ ...ui.filters }, items.length, PAGE, effSort);
       if (mySeq !== seq) return;
       items = [...items, ...r.items];
       more = r.more;
@@ -228,7 +249,7 @@
         {#if loading}Searching…{:else if error}<span class="err">{error}</span>{:else if total != null}{total.toLocaleString()} {total === 1 ? 'result' : 'results'}{/if}
       </span>
       <div class="resactions">
-        <select bind:value={sort} aria-label="Sort">
+        <select value={effSort} onchange={(e) => pickSort(e.currentTarget.value)} aria-label="Sort">
           <option value="date_desc">Newest</option>
           <option value="date_asc">Oldest</option>
           {#if ui.filters.q.trim()}<option value="relevance">Best match</option>{/if}
@@ -242,7 +263,7 @@
     {#if !loading && total === 0}
       <p class="none">No photos match. Try fewer words or check the filters.</p>
     {/if}
-    {#key `${JSON.stringify(ui.filters)}|${sort}`}
+    {#key `${JSON.stringify(ui.filters)}|${effSort}`}
       <PhotoGrid {items} selectable={ext.canSelect?.(session.config)} {more} onmore={loadMore} onopen={(i) => openViewer(items, i, ui.filters.q)} />
     {/key}
   {/if}
