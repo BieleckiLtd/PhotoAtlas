@@ -8,8 +8,8 @@ Hugging Face repo (onnx-community/embeddinggemma-2-ONNX, Apache-2.0). The audio
 encoder is not needed and not downloaded.
 
 The public .spk does NOT bundle these weights; NAS admins opt in via the status
-panel to download them on demand. Use this script for local development, PC
-backfill (tools/embed_backfill.py), or pre-staging weights offline.
+Settings tab to download them on demand. Use this script for local development, PC
+backfill (tools/backfill.py), or pre-staging weights offline.
 """
 
 from __future__ import annotations

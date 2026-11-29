@@ -8,7 +8,7 @@ clearly closer to it than the rest of the library match. "donkey" (or "osioł")
 finds donkeys without any keyword anywhere.
 
 On a Celeron N3060 a photo takes ~50 s, so the existing library is embedded once
-on a PC instead (``tools/embed_backfill.py`` + ``embed-export`` / ``embed-import``);
+on a PC instead (``tools/backfill.py``, see backfill.py);
 the NAS then keeps up with new photos itself.
 
 Model: onnx-community/embeddinggemma-2-ONNX (Apache-2.0), run with onnxruntime.
@@ -19,7 +19,6 @@ EmbeddingGemma2Processor (checked against it: cosine similarity > 0.9999).
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import logging
 import math
@@ -27,12 +26,11 @@ import os
 import re
 import shutil
 import signal
-import tarfile
 import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
-from typing import BinaryIO, Callable
+from typing import Callable
 
 import httpx
 import numpy as np
@@ -427,71 +425,6 @@ def run_worker(cfg, once: bool = True) -> int:
         conn.close()
     log.info("Embed worker processed %d photos", done)
     return done
-
-
-# --- PC backfill: export thumbnails, import vectors -------------------------------------
-
-
-def export_pending(cfg, out: BinaryIO, limit: int | None = None) -> int:
-    """Write a tar stream: manifest.json (model settings + photo list) first, then one image per photo."""
-    from .spaces import discover_spaces
-
-    s = cfg.semantic
-    name = configured_name(cfg)
-    conn = db.connect(cfg.db_path)
-    try:
-        sync_model(conn, name)
-        spaces = {sp.id: sp for sp in discover_spaces(cfg)}
-        sql = f"SELECT id, space, relpath, kind, size, mtime FROM photos WHERE {PENDING_SQL} ORDER BY taken_ts DESC"
-        rows = conn.execute(sql + (f" LIMIT {int(limit)}" if limit else "")).fetchall()
-    finally:
-        conn.close()
-    items = []
-    for row in rows:
-        space = spaces.get(row["space"])
-        path = space.resolve(row["relpath"]) if space else None
-        src = embed_source(path, row["kind"], root=space.root) if space and path is not None and path.is_file() else None
-        if src is not None:
-            items.append({"id": row["id"], "size": row["size"], "mtime": row["mtime"],
-                          "file": f"img/{row['id']}{src.suffix.lower()}", "src": src})
-    manifest = {
-        "model": name, "text_dtype": s.text_dtype, "vision_dtype": s.vision_dtype, "image_tokens": s.image_tokens,
-        "items": [{k: v for k, v in it.items() if k != "src"} for it in items],
-    }
-    n = 0
-    with tarfile.open(fileobj=out, mode="w|") as tar:
-        data = json.dumps(manifest).encode()
-        ti = tarfile.TarInfo("manifest.json")
-        ti.size, ti.mtime = len(data), int(time.time())
-        tar.addfile(ti, io.BytesIO(data))
-        for it in items:
-            try:
-                tar.add(str(it["src"]), arcname=it["file"], recursive=False)
-                n += 1
-            except OSError as exc:
-                log.warning("Cannot export %s: %s", it["src"], exc)
-    return n
-
-
-def import_vectors(cfg, fh: BinaryIO) -> tuple[int, int]:
-    """Load vectors computed elsewhere (.npz: model, ids, sizes, mtimes, vecs). Returns (stored, skipped)."""
-    data = np.load(io.BytesIO(fh.read()), allow_pickle=False)
-    name = str(data["model"])
-    if name != configured_name(cfg):
-        raise ValueError(f"vectors were made with {name!r}, this NAS uses {configured_name(cfg)!r}")
-    ids, sizes, mtimes, vecs = data["ids"], data["sizes"], data["mtimes"], data["vecs"]
-    conn = db.connect(cfg.db_path)
-    stored = 0
-    try:
-        sync_model(conn, name)
-        with db.tx(conn):
-            for pid, size, mtime, vec in zip(ids.tolist(), sizes.tolist(), mtimes.tolist(), vecs):
-                stored += store_vector(conn, pid, size, mtime, name, _normalize(vec[None, :])[0])
-            bump_embed_gen(conn)
-            db.bump_generation(conn)
-    finally:
-        conn.close()
-    return stored, len(ids) - stored
 
 
 # --- query side (web server) --------------------------------------------------------

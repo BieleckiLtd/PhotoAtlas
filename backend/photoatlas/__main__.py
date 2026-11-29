@@ -39,9 +39,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("scan", help="scan the library once and exit")
     sub.add_parser("ocr-worker", help="(internal) process the OCR queue and exit")
     sub.add_parser("embed-worker", help="(internal) compute semantic search vectors and exit")
-    p_exp = sub.add_parser("embed-export", help="write photos still needing vectors as a tar stream to stdout")
-    p_exp.add_argument("--limit", type=int)
-    p_imp = sub.add_parser("embed-import", help="load vectors computed on a PC (.npz file, or - for stdin)")
+    p_exp = sub.add_parser("backfill-export", help="write a batch of photos waiting for OCR / visual search as a tar stream to stdout")
+    p_exp.add_argument("--limit", type=int, default=500)
+    p_exp.add_argument("--only", choices=["ocr", "embed"], help="export for one queue only")
+    p_imp = sub.add_parser("backfill-import", help="store results computed on a PC (.npz file, or - for stdin)")
     p_imp.add_argument("file")
     p_ocr = sub.add_parser("ocr-test", help="OCR the given image files and print the text")
     p_ocr.add_argument("images", nargs="+")
@@ -115,21 +116,24 @@ def main(argv: list[str] | None = None) -> int:
         run_embed(cfg)
         return 0
 
-    if args.cmd == "embed-export":
-        from .embed import export_pending
+    if args.cmd == "backfill-export":
+        from .backfill import export_pending
 
         setup_logging("warning")
-        n = export_pending(cfg, sys.stdout.buffer, args.limit)
+        n = export_pending(cfg, sys.stdout.buffer, args.limit, ocr=args.only != "embed", embed=args.only != "ocr")
         print(f"Exported {n} photos", file=sys.stderr)
         return 0
 
-    if args.cmd == "embed-import":
-        from .embed import import_vectors
+    if args.cmd == "backfill-import":
+        from .backfill import import_results
 
         setup_logging("warning")
         with (open(args.file, "rb") if args.file != "-" else sys.stdin.buffer) as fh:
-            stored, skipped = import_vectors(cfg, fh)
-        print(f"Imported {stored} vectors ({skipped} skipped: photo changed or already done)")
+            c = import_results(cfg, fh)
+        print(
+            f"Imported text for {c['ocr']} photos and {c['embed']} visual search vectors "
+            f"({c['ocr_skipped'] + c['embed_skipped']} skipped: photo changed or already done)"
+        )
         return 0
 
     if args.cmd == "ocr-test":

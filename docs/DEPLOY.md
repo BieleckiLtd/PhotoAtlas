@@ -60,6 +60,25 @@ To keep the `.spk` lightweight (~190 MB), the AI visual search model is **opt-in
    `/var/packages/PhotoAtlas/var/models/embeddinggemma-2` and indexes photos in the background.
 4. You can turn it off or click **Delete download** at any time to reclaim disk space.
 
+### Speeding up a big library with a PC
+
+A low-power NAS needs roughly 40 s per photo for text recognition and 50 s for visual search, so an
+existing library can take weeks. `tools/backfill.py` lets a PC on the same network do that work in
+hours: it fetches batches of waiting photos over SSH, runs the same models on all CPU cores, and sends
+the results back. Stop it at any time and run it again to continue.
+
+1. On the NAS, allow your DSM user to run the two backfill commands as the package user
+   (replace `<user>` with your user name):
+   ```sh
+   echo '<user> ALL=(PhotoAtlas) NOPASSWD: /var/packages/PhotoAtlas/target/bin/photoatlas backfill-export *, /var/packages/PhotoAtlas/target/bin/photoatlas backfill-import -' \
+     | sudo tee /etc/sudoers.d/photoatlas-backfill && sudo chmod 440 /etc/sudoers.d/photoatlas-backfill
+   ```
+2. On the PC (from a source checkout with the models fetched by `tools/fetch_ocr_models.py` and
+   `tools/fetch_embed_models.py`):
+   ```powershell
+   .\.venv\Scripts\python tools\backfill.py --ssh <user>@<nas-ip>
+   ```
+
 ## 6. Configuration & Operations
 
 | What | Location |
