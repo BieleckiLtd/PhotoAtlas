@@ -75,6 +75,17 @@
     if (sem.pending) return `Getting photos ready · ${pct(sem.done, total)}%`;
     return 'On';
   });
+
+  // One decimal: on a NAS 1% of a big library can take hours.
+  const pct1 = (a, b) => (b ? Math.floor((a / b) * 1000) / 10 : 100);
+  const ocrTotal = $derived(status ? status.ocr_done + status.ocr_pending + status.ocr_failed : 0);
+  const ocrDone = $derived(status ? status.ocr_done + status.ocr_failed : 0);
+  const ocrText = $derived.by(() => {
+    if (!status) return '';
+    if (!status.ocr_enabled) return 'Off';
+    if (!status.ocr_pending) return 'Done';
+    return `${status.ocr_running ? 'Running' : 'Paused'} · ${pct1(ocrDone, ocrTotal)}%`;
+  });
 </script>
 
 <div class="page">
@@ -131,6 +142,27 @@
     </section>
     <p class="foot">This runs slowly in the background, so a big library can take days. Photos show up in search as they’re ready.</p>
     {#if note}<p class="foot">{note}</p>{/if}
+
+    <h2>Text recognition</h2>
+    <section class="group">
+      <p class="desc">Finds text in photos, like signs, menus and documents.</p>
+      {#if !status}
+        <p class="row muted">Loading…</p>
+      {:else}
+        <div class="row">
+          <span>Status</span>
+          <b>{ocrText}</b>
+        </div>
+        {#if status.ocr_enabled}
+          <div class="row col">
+            <div class="bar"><div class="fill" style="width: {pct1(ocrDone, ocrTotal)}%"></div></div>
+            <span class="muted small">
+              {ocrDone.toLocaleString()} of {ocrTotal.toLocaleString()} photos done · {status.with_text.toLocaleString()} with text
+            </span>
+          </div>
+        {/if}
+      {/if}
+    </section>
   {/if}
 </div>
 
