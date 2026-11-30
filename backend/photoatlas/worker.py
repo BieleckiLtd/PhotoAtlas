@@ -14,6 +14,7 @@ from .config import Config
 from .geocode import Geocoder
 from .embed import pending_count as embed_pending
 from .embed import worker_ready as embed_ready
+from .ocr import is_enabled as ocr_enabled
 from .ocr import pending_count
 from .scanner import Scanner, ScanState
 from .spaces import Space, discover_spaces
@@ -88,6 +89,18 @@ class Supervisor:
         self._embed_failures = 0
         self._embed_backoff_until = 0.0
 
+    def stop_ocr(self) -> None:
+        proc = self._ocr
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        self._ocr = None
+        self._ocr_failures = 0
+        self._ocr_backoff_until = 0.0
+
     def ocr_running(self) -> bool:
         return self._ocr is not None and self._ocr.poll() is None
 
@@ -121,7 +134,16 @@ class Supervisor:
             self._wake.clear()
 
     def _manage_ocr(self) -> None:
-        if not self.cfg.ocr.enabled or self._stopping:
+        if self._stopping:
+            return
+        conn = db.connect(self.cfg.db_path)
+        try:
+            enabled = ocr_enabled(self.cfg, conn)
+        finally:
+            conn.close()
+        if not enabled:
+            if self.ocr_running():
+                self.stop_ocr()
             return
         proc = self._ocr
         if proc is not None:
@@ -171,7 +193,7 @@ class Supervisor:
                 self._embed = None
             if time.time() < self._embed_backoff_until or self.ocr_running():
                 return
-            if self.cfg.ocr.enabled and pending_count(conn):
+            if ocr_enabled(self.cfg, conn) and pending_count(conn):
                 return
             pending = embed_pending(conn)
         finally:

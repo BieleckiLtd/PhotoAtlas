@@ -38,6 +38,7 @@ from .embed import (
     store_vector,
     sync_model,
 )
+from .ocr import is_enabled as ocr_enabled
 from .thumbs import ocr_source
 
 log = logging.getLogger(__name__)
@@ -50,9 +51,9 @@ def export_pending(cfg, out: BinaryIO, limit: int = 500, ocr: bool = True, embed
     """Write a batch of photos still waiting for text recognition and/or visual search. Returns its size."""
     from .spaces import discover_spaces
 
-    ocr = ocr and cfg.ocr.enabled
     conn = db.connect(cfg.db_path)
     try:
+        ocr = ocr and ocr_enabled(cfg, conn)
         embed = embed and semantic_enabled(cfg, conn)
         if embed:
             sync_model(conn, configured_name(cfg))

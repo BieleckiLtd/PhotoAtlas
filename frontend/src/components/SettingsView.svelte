@@ -98,19 +98,32 @@
     ) {
       return;
     }
-    run(api.enableSemantic, (s) => (s.installed ? 'Visual search is on.' : 'Downloading…'));
+    run(api.enableSemantic, () => '');
   }
 
-  const disable = () => run(api.disableSemantic, () => 'Visual search is off.');
+  const disable = () => run(api.disableSemantic, () => '');
+  const toggleSemantic = () => (sem.enabled ? disable() : enable());
 
-  function uninstall() {
-    if (!confirm('Delete visual search from your NAS?\n\nThis frees about 520 MB. Turning it on again later downloads it again and starts over.')) return;
-    run(api.uninstallSemantic, () => 'Deleted.');
+  let ocrBusy = $state(false);
+  async function toggleOcr() {
+    ocrBusy = true;
+    note = '';
+    try {
+      await (status.ocr_enabled ? api.disableOcr() : api.enableOcr());
+      await refresh();
+    } catch (e) {
+      note = e.message;
+    } finally {
+      ocrBusy = false;
+    }
   }
 
   // One decimal: on a NAS 1% of a big library can take hours.
   const pct1 = (a, b) => (b ? Math.floor((a / b) * 1000) / 10 : 100);
   const mb = (bytes) => `${(bytes / 1e6).toFixed(0)} MB`;
+  // Both features word their progress the same way; the switch says whether they are on.
+  const progress = (running, done, all, pending) =>
+    pending ? `${running ? 'Working' : 'Waiting'} · ${pct1(done, all)}%` : 'Up to date';
   const sem = $derived(status?.semantic || null);
   const dl = $derived(sem?.download || null);
   const downloading = $derived(dl?.state === 'downloading');
@@ -119,20 +132,13 @@
   const statusText = $derived.by(() => {
     if (!sem) return '';
     if (downloading) return `Downloading · ${dlPct}%`;
-    if (!sem.enabled) return 'Off';
     if (!sem.installed) return dl?.state === 'error' ? 'Download failed' : 'Not downloaded';
-    if (sem.pending) return `Getting photos ready · ${pct1(sem.done, total)}%`;
-    return 'On';
+    return progress(sem.running, sem.done, total, sem.pending);
   });
 
   const ocrTotal = $derived(status ? status.ocr_done + status.ocr_pending + status.ocr_failed : 0);
   const ocrDone = $derived(status ? status.ocr_done + status.ocr_failed : 0);
-  const ocrText = $derived.by(() => {
-    if (!status) return '';
-    if (!status.ocr_enabled) return 'Off';
-    if (!status.ocr_pending) return 'Done';
-    return `${status.ocr_running ? 'Running' : 'Paused'} · ${pct1(ocrDone, ocrTotal)}%`;
-  });
+  const ocrText = $derived(status ? progress(status.ocr_running, ocrDone, ocrTotal, status.ocr_pending) : '');
 </script>
 
 <div class="page">
@@ -179,9 +185,22 @@
         <p class="row muted">Loading…</p>
       {:else}
         <div class="row">
-          <span>Status</span>
-          <b class:warn={dl?.state === 'error'}>{statusText}</b>
+          <span>Visual search</span>
+          <button
+            class="switch"
+            role="switch"
+            aria-checked={sem.enabled}
+            aria-label="Visual search"
+            onclick={toggleSemantic}
+            disabled={busy}
+          ><span></span></button>
         </div>
+        {#if sem.enabled}
+          <div class="row">
+            <span>Status</span>
+            <b class:warn={dl?.state === 'error'}>{statusText}</b>
+          </div>
+        {/if}
         {#if downloading}
           <div class="row col" aria-label="Download progress">
             <div class="bar"><div class="fill" style="width: {dlPct}%"></div></div>
@@ -197,26 +216,18 @@
             </span>
           </div>
         {/if}
-        {#if dl?.state === 'error' && dl.error}
-          <p class="row warn small">Download failed: {dl.error}</p>
+        {#if sem.enabled && dl?.state === 'error'}
+          {#if dl.error}<p class="row warn small">Download failed: {dl.error}</p>{/if}
+          <div class="actions">
+            <button class="primary" onclick={enable} disabled={busy}>Try again</button>
+          </div>
         {/if}
-        <div class="actions">
-          {#if downloading}
-            <button onclick={disable} disabled={busy}>Cancel download</button>
-          {:else if !sem.enabled || !sem.installed}
-            <button class="primary" onclick={enable} disabled={busy}>
-              {sem.installed ? 'Turn on' : dl?.state === 'error' ? 'Try again' : 'Turn on (520 MB download)'}
-            </button>
-          {:else}
-            <button onclick={disable} disabled={busy}>Turn off</button>
-          {/if}
-          {#if sem.can_uninstall && !downloading}
-            <button class="danger" onclick={uninstall} disabled={busy}>Delete download</button>
-          {/if}
-        </div>
       {/if}
     </section>
-    <p class="foot">This runs slowly in the background, so a big library can take days. Photos show up in search as they’re ready.</p>
+    <p class="foot">
+      {sem && !sem.installed && !downloading ? 'Turning it on downloads about 520 MB to your NAS. ' : ''}This runs slowly in
+      the background, so a big library can take days. Photos show up in search as they’re ready.
+    </p>
     {#if note}<p class="foot">{note}</p>{/if}
   {/if}
 
@@ -226,10 +237,25 @@
     {#if !status}
       <p class="row muted">Loading…</p>
     {:else}
-      <div class="row">
-        <span>Status</span>
-        <b>{ocrText}</b>
-      </div>
+      {#if session.user.admin}
+        <div class="row">
+          <span>Text recognition</span>
+          <button
+            class="switch"
+            role="switch"
+            aria-checked={status.ocr_enabled}
+            aria-label="Text recognition"
+            onclick={toggleOcr}
+            disabled={ocrBusy}
+          ><span></span></button>
+        </div>
+      {/if}
+      {#if status.ocr_enabled || !session.user.admin}
+        <div class="row">
+          <span>Status</span>
+          <b>{status.ocr_enabled ? ocrText : 'Off'}</b>
+        </div>
+      {/if}
       {#if status.ocr_enabled}
         <div class="row col">
           <div class="bar"><div class="fill" style="width: {pct1(ocrDone, ocrTotal)}%"></div></div>
@@ -240,6 +266,9 @@
       {/if}
     {/if}
   </section>
+  {#if status && !status.ocr_enabled && status.with_text}
+    <p class="foot">Text found so far stays searchable.</p>
+  {/if}
 
   <h2>App</h2>
   <section class="group">
@@ -361,6 +390,36 @@
     color: var(--danger);
   }
   .actions button:disabled {
+    opacity: 0.6;
+  }
+  .switch {
+    position: relative;
+    flex: none;
+    width: 51px;
+    height: 31px;
+    padding: 0;
+    border-radius: 999px;
+    background: rgba(120, 120, 128, 0.32);
+    transition: background 0.2s ease;
+  }
+  .switch[aria-checked='true'] {
+    background: #34c759;
+  }
+  .switch span {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+    transition: transform 0.2s ease;
+  }
+  .switch[aria-checked='true'] span {
+    transform: translateX(20px);
+  }
+  .switch:disabled {
     opacity: 0.6;
   }
   .foot {

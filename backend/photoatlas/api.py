@@ -29,6 +29,7 @@ from .auth import (
 )
 from .config import Config
 from .embed import ModelInstaller, SemanticIndex, is_enabled as semantic_is_enabled, models_installed, set_enabled as set_semantic_enabled
+from .ocr import is_enabled as ocr_is_enabled, set_enabled as set_ocr_enabled
 from .extensions import load_extensions
 from .search import Filters, build_query, order_sql, parse_bbox
 from .spaces import Space, group_members, visible_spaces
@@ -600,7 +601,7 @@ def create_app(
             "version": app_version(),
             "total": r[0] or 0, "images": r[1] or 0, "videos": r[2] or 0, "with_location": r[3] or 0,
             "ocr_done": r[4] or 0, "ocr_pending": r[5] or 0, "ocr_failed": r[6] or 0, "with_text": r[7] or 0,
-            "ocr_enabled": cfg.ocr.enabled, "ocr_running": supervisor.ocr_running(),
+            "ocr_enabled": ocr_is_enabled(cfg, conn()), "ocr_running": supervisor.ocr_running(),
             "geocoder": supervisor.geocoder is not None,
             "last_scan": float(last) if last else None,
             "scan": supervisor.state.snapshot() if user.admin else {"running": supervisor.state.running},
@@ -614,6 +615,20 @@ def create_app(
             raise HTTPException(403, "Admins only")
         supervisor.request_scan()
         return {"ok": True}
+
+    @app.post("/api/admin/ocr/{action}")
+    def ocr_switch(action: str, request: Request, user: User = Depends(current_user)):
+        """Turn text recognition on or off. Text already found stays searchable."""
+        csrf(request)
+        if not user.admin:
+            raise HTTPException(403, "Admins only")
+        if action not in ("enable", "disable"):
+            raise HTTPException(404, "Not found")
+        set_ocr_enabled(conn(), action == "enable")
+        if action == "disable":
+            supervisor.stop_ocr()
+        supervisor.wake()  # visual search no longer waits for text recognition, or does again
+        return {"enabled": action == "enable"}
 
     @app.post("/api/admin/semantic/enable")
     def semantic_enable(request: Request, user: User = Depends(current_user)):

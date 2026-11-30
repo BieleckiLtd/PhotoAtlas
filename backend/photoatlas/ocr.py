@@ -101,6 +101,20 @@ class OcrEngine:
         return [(ln.text, ln.score) for ln in self.read_path(path)]
 
 
+def is_enabled(cfg, conn=None) -> bool:
+    """Whether text recognition runs: the switch in Settings (SQLite) overrides the TOML default."""
+    if conn is not None:
+        val = db.get_meta(conn, "ocr_enabled")
+        if val in ("0", "1"):
+            return val == "1"
+    return bool(cfg.ocr.enabled)
+
+
+def set_enabled(conn, enabled: bool) -> None:
+    with db.tx(conn):
+        db.set_meta(conn, "ocr_enabled", "1" if enabled else "0")
+
+
 def pending_count(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM photos WHERE ocr_status = 0 AND kind = 'image' AND hidden = 0").fetchone()[0]
 

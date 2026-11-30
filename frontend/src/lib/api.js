@@ -69,7 +69,8 @@ export const api = {
   rescan: () => request('POST', '/api/admin/rescan', {}),
   enableSemantic: () => request('POST', '/api/admin/semantic/enable', {}),
   disableSemantic: () => request('POST', '/api/admin/semantic/disable', {}),
-  uninstallSemantic: () => request('POST', '/api/admin/semantic/uninstall', {}),
+  enableOcr: () => request('POST', '/api/admin/ocr/enable', {}),
+  disableOcr: () => request('POST', '/api/admin/ocr/disable', {}),
 };
 
 export const thumbUrl = (id, size = 'sm') => `/api/photos/${id}/thumb?size=${size}`;

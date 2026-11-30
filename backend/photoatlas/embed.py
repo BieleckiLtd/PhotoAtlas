@@ -391,6 +391,7 @@ def store_vector(conn, photo_id: int, size: int, mtime: float, model: str, vec: 
 
 def run_worker(cfg, once: bool = True) -> int:
     """Embed pending photos, newest first, until the queue is empty or OCR has work (OCR goes first)."""
+    from .ocr import is_enabled as ocr_enabled
     from .ocr import pending_count as ocr_pending
     from .spaces import discover_spaces
 
@@ -414,7 +415,7 @@ def run_worker(cfg, once: bool = True) -> int:
     done = 0
     try:
         while not stopping:
-            if cfg.ocr.enabled and ocr_pending(conn):
+            if ocr_enabled(cfg, conn) and ocr_pending(conn):
                 log.info("OCR has pending photos; embedding pauses")
                 break
             rows = conn.execute(

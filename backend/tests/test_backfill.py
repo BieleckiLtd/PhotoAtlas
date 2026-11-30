@@ -97,3 +97,34 @@ def test_import_skips_photos_that_changed(cfg, tmp_path):
     buf = io.BytesIO()
     write_results(buf, stale, None, [])
     assert import_results(cfg, io.BytesIO(buf.getvalue()))["ocr_skipped"] == 1
+
+
+def test_text_recognition_switch(cfg, tmp_path):
+    from photoatlas.ocr import is_enabled as ocr_enabled
+
+    app = _app(cfg)
+    sup = app.state.supervisor
+    with TestClient(app) as c:
+        c.post("/api/auth/login", json={"username": "alice", "password": "alice-pw"}, headers=H)
+        assert c.get("/api/status").json()["ocr_enabled"] is True
+        assert c.post("/api/admin/ocr/disable", headers=H).json() == {"enabled": False}
+        assert c.get("/api/status").json()["ocr_enabled"] is False
+        conn = db.connect(cfg.db_path)
+        assert not ocr_enabled(cfg, conn)
+        conn.close()
+
+        # Off: no text recognition worker, no text work for the PC; visual search still exported.
+        sup._manage_ocr()
+        assert not sup.ocr_running()
+        _, manifest = _export(cfg, tmp_path, limit=100)
+        assert manifest["ocr"] is None and manifest["embed"] is not None
+        assert all(it["ocr"] is None for it in manifest["items"])
+
+        assert c.post("/api/admin/ocr/enable", headers=H).json() == {"enabled": True}
+        assert c.get("/api/status").json()["ocr_enabled"] is True
+        _, manifest = _export(cfg, tmp_path / "on", limit=100)
+        assert manifest["ocr"] is not None
+
+        c.post("/api/auth/logout", headers=H)
+        c.post("/api/auth/login", json={"username": "bob", "password": "bob-pw"}, headers=H)
+        assert c.post("/api/admin/ocr/disable", headers=H).status_code == 403
