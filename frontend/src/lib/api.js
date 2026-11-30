@@ -53,11 +53,13 @@ export const api = {
   logout: () => request('POST', '/api/auth/logout', {}),
   warmSearch: () => request('POST', '/api/search/warm', {}),
   points: (f) => request('GET', `/api/map/points?${filterParams(f)}`),
-  photos: (f, offset = 0, limit = 200, sort = 'date_desc') => {
+  // visual=false: keyword matches only, right away (visual_pending says more may come).
+  photos: (f, offset = 0, limit = 200, sort = 'date_desc', visual = true) => {
     const p = filterParams(f);
     p.set('offset', offset);
     p.set('limit', limit);
     p.set('sort', sort);
+    if (!visual) p.set('visual', '0');
     return request('GET', `/api/photos?${p}`);
   },
   photo: (id) => request('GET', `/api/photos/${id}`),

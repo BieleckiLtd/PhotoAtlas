@@ -111,6 +111,18 @@ def test_hybrid_semantic_and_keyword_search(cfg):
     assert alice.get("/api/config").json()["semantic_ready"] is True
     assert alice.post("/api/search/warm", headers=H).json()["ready"] is True
 
+    # Keyword matches can be shown before the (slow) visual search has run.
+    quick = alice.get("/api/photos", params={"q": "spacer", "sort": "relevance", "visual": 0}).json()
+    assert quick["mode"] == "fts" and quick["visual_pending"] is True and len(quick["items"]) == 1
+    keyword_id = quick["items"][0]["id"]
+    assert keyword_id != target_id
+    full = alice.get("/api/photos", params={"q": "spacer", "sort": "relevance"}).json()
+    assert full["mode"] == "hybrid" and full["visual_pending"] is False and full["total"] == 2
+    assert [it["id"] for it in full["items"]] == [target_id, keyword_id]  # equal rank: newest first
+    # Once a query was searched, the quick request has its visual matches too.
+    again = alice.get("/api/photos", params={"q": "spacer", "sort": "relevance", "visual": 0}).json()
+    assert again["visual_pending"] is False and again["items"] == full["items"]
+
     # Query with no keyword match still finds the visually matching photo via hybrid search.
     res = alice.get("/api/photos", params={"q": "golden retriever", "sort": "relevance"}).json()
     assert res["mode"] == "hybrid"

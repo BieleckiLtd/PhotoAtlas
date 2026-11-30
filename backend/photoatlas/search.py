@@ -87,15 +87,16 @@ def build_query(f: Filters, visible: list[Space], semantic: list[int] | None = N
     mode = "plain"
     match = build_match_query(f.q) if f.q else None
     if match and semantic:
-        # Keyword hits ranked by bm25, visual hits by similarity; a photo can be either or both.
+        # Keyword hits ranked by bm25 (rn), visual hits by similarity (pos); a photo can be either
+        # or both. Starting from the matches (not from every photo) keeps this fast on a NAS.
         from_sql = (
-            "photos p LEFT JOIN (SELECT CAST(key AS INTEGER) AS pos, value AS id FROM json_each(?)) sem ON sem.id = p.id "
-            "LEFT JOIN (SELECT id, ROW_NUMBER() OVER (ORDER BY r) AS rn FROM "
-            f"(SELECT rowid AS id, bm25(photos_fts, {FTS_WEIGHTS}) AS r FROM photos_fts WHERE photos_fts MATCH ?)) fts "
-            "ON fts.id = p.id"
+            "(SELECT id, MIN(pos) AS pos, MIN(rn) AS rn FROM ("
+            "SELECT CAST(value AS INTEGER) AS id, CAST(key AS INTEGER) AS pos, NULL AS rn FROM json_each(?) "
+            "UNION ALL SELECT id, NULL, ROW_NUMBER() OVER (ORDER BY r) FROM "
+            f"(SELECT rowid AS id, bm25(photos_fts, {FTS_WEIGHTS}) AS r FROM photos_fts WHERE photos_fts MATCH ?)"
+            ") GROUP BY id) m JOIN photos p ON p.id = m.id"
         )
         from_params += [json.dumps(semantic), match]
-        where.append("(sem.id IS NOT NULL OR fts.id IS NOT NULL)")
         mode = "hybrid"
     elif match:
         from_sql = "photos_fts JOIN photos p ON p.id = photos_fts.rowid"
@@ -140,7 +141,7 @@ def order_sql(sort: str, q: Query | bool) -> str:
     mode = q.mode if isinstance(q, Query) else ("fts" if q else "plain")
     if sort == "relevance" and mode == "hybrid":
         # Reciprocal rank fusion: a photo that matches both ways comes first.
-        return "(COALESCE(1.0 / (60 + fts.rn), 0) + COALESCE(1.0 / (61 + sem.pos), 0)) DESC, p.taken_ts DESC"
+        return "(COALESCE(1.0 / (60 + m.rn), 0) + COALESCE(1.0 / (61 + m.pos), 0)) DESC, p.taken_ts DESC"
     if sort == "relevance" and mode == "fts":
         return f"bm25(photos_fts, {FTS_WEIGHTS}), p.taken_ts DESC"
     if sort == "date_asc":

@@ -299,8 +299,8 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
-    def query_for(f: Filters, user: User):
-        sem_ids = semantic.search(f.q, space_ids=user.space_ids) if f.q else None
+    def query_for(f: Filters, user: User, visual: bool = True):
+        sem_ids = semantic.search(f.q, space_ids=user.space_ids, cached_only=not visual) if f.q else None
         try:
             return build_query(f, user.spaces, semantic=sem_ids)
         except ValueError as exc:
@@ -513,8 +513,15 @@ def create_app(
         sort: str = "date_desc",
         offset: int = Query(0, ge=0),
         limit: int = Query(200, ge=1, le=500),
+        visual: bool = True,
     ):
-        q = query_for(f, user)
+        # visual=0: keyword matches right away (plus visual ones if the query was searched
+        # recently); visual_pending says the full search would add photos that look like it.
+        q = query_for(f, user, visual)
+        pending = (
+            not visual and semantic.would_search(f.q)
+            and semantic.search(f.q, space_ids=user.space_ids, cached_only=True) is None
+        )
         c = conn()
         rows = c.execute(
             f"SELECT p.id, p.kind, p.taken_at, p.width, p.height, p.duration, p.live_video_id, p.lat "
@@ -525,7 +532,10 @@ def create_app(
         if offset == 0:
             total = c.execute(f"SELECT COUNT(*) FROM {q.from_sql} WHERE {q.where_sql}", q.params).fetchone()[0]
         items = [grid_item(r) for r in rows]
-        return {"total": total, "offset": offset, "items": items, "more": len(items) == limit, "mode": q.mode}
+        return {
+            "total": total, "offset": offset, "items": items, "more": len(items) == limit, "mode": q.mode,
+            "visual_pending": pending,
+        }
 
     @app.get("/api/years")
     def years(user: User = Depends(current_user)):

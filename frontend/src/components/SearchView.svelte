@@ -37,6 +37,8 @@
   let total = $state(null);
   let more = $state(false);
   let loading = $state(false);
+  // Keyword matches are on screen; photos that look like the words are still being found.
+  let pending = $state(false);
   let error = $state('');
   let showFilters = $state(false);
   let input = $state();
@@ -114,6 +116,7 @@
     const mySeq = ++seq;
     more = false;
     loadingMore = false;
+    pending = false;
     if (!hasFilters(f)) {
       items = [];
       total = null;
@@ -122,8 +125,24 @@
     }
     loading = true;
     error = '';
+    // Reading the words takes the NAS a few seconds; show keyword matches meanwhile.
+    let done = false;
+    if (f.q?.trim() && session.config?.semantic_ready) {
+      api
+        .photos(f, 0, PAGE, s, false)
+        .then((r) => {
+          if (mySeq !== seq || done || !r.visual_pending || !r.total) return;
+          items = r.items;
+          total = r.total;
+          more = r.more;
+          pending = true;
+          loading = false;
+        })
+        .catch(() => {});
+    }
     try {
       const r = await api.photos(f, 0, PAGE, s);
+      done = true;
       if (mySeq !== seq) return;
       items = r.items;
       total = r.total;
@@ -136,13 +155,16 @@
         more = false;
       }
     } finally {
-      if (mySeq === seq) loading = false;
+      if (mySeq === seq) {
+        loading = false;
+        pending = false;
+      }
     }
   }
 
   let loadingMore = false;
   async function loadMore() {
-    if (loading || loadingMore || !more) return;
+    if (loading || pending || loadingMore || !more) return;
     loadingMore = true;
     const mySeq = seq;
     try {
@@ -246,7 +268,7 @@
   {:else}
     <div class="resbar">
       <span>
-        {#if loading}Searching…{:else if error}<span class="err">{error}</span>{:else if total != null}{total.toLocaleString()} {total === 1 ? 'result' : 'results'}{/if}
+        {#if loading}Searching…{:else if error}<span class="err">{error}</span>{:else if total != null}{total.toLocaleString()} {total === 1 ? 'result' : 'results'}{#if pending} · still searching…{/if}{/if}
       </span>
       <div class="resactions">
         <select value={effSort} onchange={(e) => pickSort(e.currentTarget.value)} aria-label="Sort">
@@ -260,7 +282,7 @@
         <button class="mapbtn" onclick={showMap} disabled={!total}><Icon name="map" size={16} /> Map</button>
       </div>
     </div>
-    {#if !loading && total === 0}
+    {#if !loading && !pending && total === 0}
       <p class="none">No photos match. Try fewer words or check the filters.</p>
     {/if}
     {#key `${JSON.stringify(ui.filters)}|${effSort}`}

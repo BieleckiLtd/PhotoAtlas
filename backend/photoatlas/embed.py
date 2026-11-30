@@ -600,10 +600,18 @@ class SemanticIndex:
         except Exception:
             log.exception("Cannot load the semantic search model")
 
-    def search(self, q: str | None, space_ids: set[str] | None = None) -> list[int] | None:
-        """Ids of photos that look like the query, best first (None = no visual search for this query)."""
+    def would_search(self, q: str | None) -> bool:
+        """Whether search() runs a visual search for this query (it may take a few seconds on a NAS)."""
         q = (q or "").strip()
-        if not q or not looks_visual(q) or not self.available():
+        return bool(q) and looks_visual(q) and self.available()
+
+    def search(self, q: str | None, space_ids: set[str] | None = None, cached_only: bool = False) -> list[int] | None:
+        """Ids of photos that look like the query, best first (None = no visual search for this query).
+
+        cached_only: answer only from recent queries, never wait for the model.
+        """
+        q = (q or "").strip()
+        if not self.would_search(q):
             return None
         self._refresh()
         ids, spaces, mat = self._ids, self._spaces, self._mat
@@ -618,6 +626,8 @@ class SemanticIndex:
         if hit is not None:
             self._cache.move_to_end(key)
             return hit
+        if cached_only:
+            return None
         try:
             v = self._embedder().embed_queries([q])[0]
         except Exception:
