@@ -17,8 +17,13 @@ Self-hosted photo map and OCR search browser for **Synology DSM 7.2+**. Browse y
 
 ## Install on Synology
 
-1. **Download** the `.spk` for your NAS CPU (`x86_64` or `aarch64`) from [GitHub Releases](https://github.com/BieleckiLtd/PhotoAtlas/releases).
-2. **Install** via **Package Center → Manual Install** and confirm your Homes folder (`/volume1/homes`) and optional Shared space folder (`/volume1/photo`) in the wizard.
+1. **Add the PhotoAtlas package source** (one time; Package Center then also offers updates):
+   - **Package Center → Settings → General → Trust Level:** choose **Any publisher**.
+   - **Package Center → Settings → Package Sources → Add:** Name `PhotoAtlas`, Location `https://photoatlas.bieleckiltd.workers.dev`.
+   - Open the **Community** tab and click **Install** on **PhotoAtlas**. Package Center picks the right package for your NAS CPU.
+
+   *Or install manually:* download the `.spk` for your NAS CPU (`x86_64` or `aarch64`) from [GitHub Releases](https://github.com/BieleckiLtd/PhotoAtlas/releases) and use **Package Center → Manual Install**.
+2. **Confirm the folders** in the install wizard: your Homes folder (`/volume1/homes`) and the optional Shared space folder (`/volume1/photo`).
 3. **Grant Read-only permission** to the **`PhotoAtlas`** system user:
    - Open **Control Panel → Shared Folder** → select `photo` (and `homes`) → **Edit → Permissions**.
    - Switch *Local users* to **System internal user**, grant **PhotoAtlas** **Read only**, and save.

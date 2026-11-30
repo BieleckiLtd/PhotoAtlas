@@ -15,7 +15,7 @@
 
 PhotoAtlas ships through two channels built from the same code base:
 
-1. **Public:** the open-source package built by `tools/build_spk.py` and published on GitHub Releases. It must never contain anything from `personal/`.
+1. **Public:** the open-source package built by `tools/build_spk.py` and published on GitHub Releases with `catalog.json` (`tools/make_catalog.py`). The Package Center source at `https://photoatlas.bieleckiltd.workers.dev` (Cloudflare Worker in `tools/package-source/`) serves the newest release. Release steps are in `docs/DEPLOY.md` §7. It must never contain anything from `personal/`.
 2. **Private overlay** (only when `personal/` is present): the public code plus the extras described in `personal/AGENTS.md`.
 
 Common functions, fixes and changes must always reach **both** channels:

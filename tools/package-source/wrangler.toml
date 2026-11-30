@@ -1,0 +1,9 @@
+# PhotoAtlas package source (Cloudflare Worker). Deploy: npm run deploy (in this folder)
+name = "photoatlas"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+REPO = "BieleckiLtd/PhotoAtlas"

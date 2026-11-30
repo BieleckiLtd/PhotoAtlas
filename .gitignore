@@ -31,3 +31,6 @@ dist/
 
 # Optional local extensions / private overlay repository
 personal/
+
+# Cloudflare Wrangler local state
+.wrangler/

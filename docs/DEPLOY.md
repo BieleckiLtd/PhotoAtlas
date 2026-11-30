@@ -10,10 +10,16 @@ and stores its index, cache, optional models, and logs inside `/var/packages/Pho
 
 ## 1. Install the Package
 
-- **From Package Center** (once published): search for **PhotoAtlas** and click **Install**.
-- **Manual Install** (`.spk` from GitHub Releases or built locally):
-  1. Open **Package Center → Manual Install** and select the `.spk` for your NAS architecture (`x86_64` or `aarch64`).
-  2. In the setup wizard, verify your **Homes folder** (default `/volume1/homes`) and optional **Shared space folder** (default `/volume1/photo`).
+- **From the PhotoAtlas package source** (recommended; Package Center then also offers updates):
+  1. Open **Package Center → Settings → General** and set **Trust Level** to **Any publisher**.
+     PhotoAtlas isn't signed by Synology, and DSM 7 offers no signing for third-party packages.
+  2. Open **Package Center → Settings → Package Sources → Add**. Enter Name `PhotoAtlas` and Location `https://photoatlas.bieleckiltd.workers.dev`.
+  3. Open the **Community** tab, find **PhotoAtlas** and click **Install**. Package Center picks the
+     `x86_64` or `aarch64` package for your NAS.
+- **Manual Install** (`.spk` from [GitHub Releases](https://github.com/BieleckiLtd/PhotoAtlas/releases) or built locally):
+  open **Package Center → Manual Install** and select the `.spk` for your NAS architecture (`x86_64` or `aarch64`).
+
+In the setup wizard, verify your **Homes folder** (default `/volume1/homes`) and optional **Shared space folder** (default `/volume1/photo`).
 
 ## 2. Grant Read-Only Access to Photo Folders
 
@@ -76,8 +82,18 @@ the results back. Stop it at any time and run it again to continue.
    echo '<user> ALL=(PhotoAtlas) NOPASSWD: /var/packages/PhotoAtlas/target/bin/photoatlas backfill-export *, /var/packages/PhotoAtlas/target/bin/photoatlas backfill-import -' \
      | sudo tee /etc/sudoers.d/photoatlas-backfill && sudo chmod 440 /etc/sudoers.d/photoatlas-backfill
    ```
-2. On the PC (from a source checkout with the models fetched by `tools/fetch_ocr_models.py` and
-   `tools/fetch_embed_models.py`):
+2. Turn on SSH (**Control Panel → Terminal & SNMP**). The PC must be able to sign in as that user,
+   ideally with an SSH key.
+3. On the PC (Windows, Python 3.12), get the source and the models once:
+   ```powershell
+   git clone https://github.com/BieleckiLtd/PhotoAtlas.git
+   cd PhotoAtlas
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\pip install -r backend\requirements.txt
+   .\.venv\Scripts\python tools\fetch_ocr_models.py
+   .\.venv\Scripts\python tools\fetch_embed_models.py
+   ```
+4. Run it (needs PhotoAtlas 1.0.1 or later on the NAS):
    ```powershell
    .\.venv\Scripts\python tools\backfill.py --ssh <user>@<nas-ip>
    ```
@@ -99,13 +115,32 @@ sudo -u PhotoAtlas photoatlas scan
 sudo -u PhotoAtlas photoatlas rebuild-fts
 ```
 
-## 7. Building & Submitting to Synology Package Center
+## 7. Building, Releasing & Submitting to Synology Package Center
 
 Build packages for both 64-bit architectures:
 ```powershell
 .\.venv\Scripts\python tools\build_spk.py --arch x86_64 --build 1
 .\.venv\Scripts\python tools\build_spk.py --arch aarch64 --build 1
 ```
+
+### Publishing a release
+
+The package source (`https://photoatlas.bieleckiltd.workers.dev`) is a small Cloudflare Worker in `tools/package-source/`.
+It answers Package Center from `catalog.json` on the newest GitHub release and streams the `.spk`
+files from that release. A release therefore needs the two packages plus `catalog.json`:
+
+```powershell
+$v = "1.0.1"; $out = "dist\release-$v"
+.\.venv\Scripts\python tools\build_spk.py --arch x86_64 --out $out
+.\.venv\Scripts\python tools\build_spk.py --arch aarch64 --skip-frontend --out $out
+# changelog.txt: one plain-language line per change; it is shown in Package Center
+.\.venv\Scripts\python tools\make_catalog.py (Get-ChildItem $out\*.spk) --tag "v$v" --changelog-file $out\changelog.txt --out $out\catalog.json
+gh release create "v$v" (Get-ChildItem $out\*.spk) $out\catalog.json --title "PhotoAtlas $v" --notes-file notes.md
+```
+
+`make_catalog.py` refuses packages that contain anything from a private overlay. Package Center
+sees the new version within about 5 minutes. To change the Worker itself:
+`cd tools\package-source; npm test; npm run deploy` (after `npx wrangler login` once).
 
 For Synology's official third-party Package Center submission:
 - Apply via the [Synology Developer Portal](https://developer.synology.com/) and follow the DSM 7 Package Developer Guide.
