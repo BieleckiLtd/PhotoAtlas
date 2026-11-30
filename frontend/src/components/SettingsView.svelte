@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { ext } from '@ext';
   import { api } from '../lib/api.js';
+  import { accessHelp } from '../lib/access.js';
   import { session } from '../lib/state.svelte.js';
   import { appUpdate, applyUpdate, checkForUpdate } from '../lib/updater.svelte.js';
   import Icon from './Icon.svelte';
@@ -198,6 +199,12 @@
       <div class="row"><span>With location</span><b>{status.with_location.toLocaleString()}</b></div>
       <div class="row"><span>Last scan</span><b>{status.scan.running ? 'Scanning now…' : lastScan}</b></div>
       {#if !status.geocoder}<div class="row"><span>Place names</span><b class="warn">Not installed</b></div>{/if}
+      {#each status.unreadable || [] as u (u.path)}
+        <div class="row notice">
+          <b class="warn">Can’t read {u.path}</b>
+          <span class="fdesc">{accessHelp(u, session.user.admin)}</span>
+        </div>
+      {/each}
       {#if session.user.admin}
         <div class="actions">
           <button onclick={rescan} disabled={accountBusy}><Icon name="refresh" size={18} /> Rescan library</button>
@@ -294,6 +301,14 @@
     margin: 0;
     padding: 11px 16px;
     border-top: 0.5px solid var(--separator);
+  }
+  .row.notice {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .row.notice b {
+    word-break: break-all;
   }
   .feature {
     display: flex;

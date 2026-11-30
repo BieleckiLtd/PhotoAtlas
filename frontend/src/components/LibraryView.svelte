@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ext } from '@ext';
   import { api } from '../lib/api.js';
+  import { accessHelp } from '../lib/access.js';
   import { formatCount } from '../lib/format.js';
   import { session, selection, openViewer, beginSelection } from '../lib/state.svelte.js';
   import PhotoGrid from './PhotoGrid.svelte';
@@ -15,6 +16,7 @@
   let year = $state('');
   let space = $state('all');
   let error = $state('');
+  let unreadable = $state.raw([]);
   let loading = false;
   let seq = 0;
 
@@ -32,6 +34,7 @@
       if (mySeq !== seq) return;
       items = [...items, ...r.items];
       more = r.more;
+      if (!more && items.length === 0 && !year && space === 'all') checkAccess();
       if (r.total != null) total = r.total;
       error = '';
     } catch (e) {
@@ -41,6 +44,15 @@
       }
     } finally {
       if (mySeq === seq) loading = false;
+    }
+  }
+
+  // An empty library is often a folder permission problem: say which folder and how to fix it.
+  async function checkAccess() {
+    try {
+      unreadable = (await api.status()).unreadable || [];
+    } catch {
+      /* keep the generic message */
     }
   }
 
@@ -101,7 +113,13 @@
 
   {#if error}<p class="empty">{error}</p>{/if}
   {#if !error && !more && items.length === 0}
-    <p class="empty">No photos yet. The library is scanned in the background — check back in a few minutes.</p>
+    {#if unreadable.length}
+      {#each unreadable as u (u.path)}
+        <p class="empty"><b>PhotoAtlas can’t read {u.path}</b><br />{accessHelp(u, session.user?.admin)}</p>
+      {/each}
+    {:else}
+      <p class="empty">No photos yet. The library is scanned in the background — check back in a few minutes.</p>
+    {/if}
   {/if}
 
   {#key `${year}|${space}`}
@@ -186,6 +204,10 @@
     width: 1px;
     background: var(--separator);
     margin: 4px 2px;
+  }
+  .empty b {
+    color: var(--text);
+    word-break: break-all;
   }
   .empty {
     padding: 32px 24px;

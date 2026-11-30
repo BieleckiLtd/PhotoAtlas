@@ -19,17 +19,26 @@ and stores its index, cache, optional models, and logs inside `/var/packages/Pho
 - **Manual Install** (`.spk` from [GitHub Releases](https://github.com/BieleckiLtd/PhotoAtlas/releases) or built locally):
   open **Package Center → Manual Install** and select the `.spk` for your NAS architecture (`x86_64` or `aarch64`).
 
-In the setup wizard, verify your **Homes folder** (default `/volume1/homes`) and optional **Shared space folder** (default `/volume1/photo`).
+There are no setup questions. On first install PhotoAtlas looks for the Synology Photos folders on
+every volume: each user's Personal Space `homes/<user>/Photos` and the Shared Space, the `photo`
+shared folder (used only if it exists). The result is written to
+`/var/packages/PhotoAtlas/var/photoatlas.toml` (see §6 to change it).
 
-## 2. Grant Read-Only Access to Photo Folders
+## 2. Folder Access
 
-Because DSM 7 third-party packages run under an unprivileged system account (`PhotoAtlas`),
-make sure it has **Read-only** access to your photo shared folders:
+DSM 7 third-party packages run under an unprivileged system account (`PhotoAtlas`), and DSM gives
+packages no way to grant themselves access to existing folders that works for user home folders.
+PhotoAtlas therefore checks which folders it may read. If one is blocked, **Settings → Library**
+(and an empty Library) name the folder and the steps below. Afterwards, click **Rescan library**.
 
-1. Open **Control Panel → Shared Folder**.
-2. Select `photo` (and `homes`, if personal spaces aren't already readable) → **Edit → Permissions**.
-3. Switch the dropdown from *Local users* to **System internal user**.
-4. Give **PhotoAtlas** **Read-only** permission and click **Save**.
+- **A shared folder** (`photo`, or anything in `library.shared_dirs`):
+  1. Open **Control Panel → Shared Folder**, select the folder → **Edit → Permissions**.
+  2. Switch the dropdown from *Local users* to **System internal user**.
+  3. Give **PhotoAtlas** **Read only** and click **Save**.
+- **A user's Photos folder** (`homes/<user>/Photos`): permissions on the `homes` shared folder don't
+  reach the users' own folders, so set them on the folder itself. In **File Station**, right-click
+  the folder → **Properties → Permission → Create**, pick **System internal user → PhotoAtlas**,
+  allow **Read**, apply it to sub-folders and files, and save.
 
 ## 3. Open PhotoAtlas
 
@@ -144,5 +153,5 @@ sees the new version within about 5 minutes. To change the Worker itself:
 
 For Synology's official third-party Package Center submission:
 - Apply via the [Synology Developer Portal](https://developer.synology.com/) and follow the DSM 7 Package Developer Guide.
-- PhotoAtlas adheres to DSM 7 non-root privilege rules (`conf/privilege` `"run-as": "package"`), declarative `conf/resource` (`usr-local-linker` + `port-config`), `INFO` metadata (`adminprotocol`, `adminport`, `adminurl`, `checkport`, `maintainer_url`, `support_url`), DSM 7 `64×64` + `256×256` package icons, and ships root `LICENSE` and `THIRD_PARTY_NOTICES.txt` files.
+- PhotoAtlas adheres to DSM 7 non-root privilege rules (`conf/privilege` `"run-as": "package"`), declarative `conf/resource` (`usr-local-linker` + `port-config`; no `data-share`: it would create a missing `photo` share, doesn't reach user home folders, and a share it can't create fails the install), `INFO` metadata (`adminprotocol`, `adminport`, `adminurl`, `checkport`, `maintainer_url`, `support_url`), DSM 7 `64×64` + `256×256` package icons, and ships root `LICENSE` and `THIRD_PARTY_NOTICES.txt` files.
 - **Target verification:** Verify installation, start/stop/restart, DSM sign-in, and read-only indexing on DSM 7.2+ for both `x86_64` and `armv8` (`aarch64`) hardware before publishing a release.

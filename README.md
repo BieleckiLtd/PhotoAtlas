@@ -20,15 +20,12 @@ Self-hosted photo map and OCR search browser for **Synology DSM 7.2+**. Browse y
 1. **Add the PhotoAtlas package source** (one time; Package Center then also offers updates):
    - **Package Center → Settings → General → Trust Level:** choose **Any publisher**.
    - **Package Center → Settings → Package Sources → Add:** Name `PhotoAtlas`, Location `https://photoatlas.bieleckiltd.workers.dev`.
-   - Open the **Community** tab and click **Install** on **PhotoAtlas**. Package Center picks the right package for your NAS CPU.
+2. **Install:** open the **Community** tab and click **Install** on **PhotoAtlas**. Package Center picks the right package for your NAS CPU, and there are no setup questions.
 
    *Or install manually:* download the `.spk` for your NAS CPU (`x86_64` or `aarch64`) from [GitHub Releases](https://github.com/BieleckiLtd/PhotoAtlas/releases) and use **Package Center → Manual Install**.
-2. **Confirm the folders** in the install wizard: your Homes folder (`/volume1/homes`) and the optional Shared space folder (`/volume1/photo`).
-3. **Grant Read-only permission** to the **`PhotoAtlas`** system user:
-   - Open **Control Panel → Shared Folder** → select `photo` (and `homes`) → **Edit → Permissions**.
-   - Switch *Local users* to **System internal user**, grant **PhotoAtlas** **Read only**, and save.
-   - *(Note: any folder in `shared_dirs` is visible to all PhotoAtlas users; leave it blank for personal spaces only.)*
-4. **Open & sign in** via Package Center, DSM Main Menu, or `http://<your-NAS-IP>:8771` using your normal DSM username, password, and 2FA code.
+3. **Open & sign in** via Package Center, DSM Main Menu, or `http://<your-NAS-IP>:8771` using your normal DSM username, password, and 2FA code.
+
+PhotoAtlas finds your Synology Photos folders on its own: each user's Personal Space (`homes/<user>/Photos`) and the Shared Space (the `photo` shared folder, if you have one). It only reads them. If it isn't allowed to read a folder, the app names the folder and shows how to give access (also in [docs/DEPLOY.md](docs/DEPLOY.md#2-folder-access)). Everyone who can sign in sees the Shared Space.
 
 - **HTTPS / Remote access (recommended):** Do not forward port `8771`. Create a reverse proxy in **Control Panel → Login Portal → Advanced → Reverse Proxy** pointing your HTTPS domain to `http://127.0.0.1:8771` (also required for iOS/Android PWA install).
 - **Optional AI visual search:** Sign in as a DSM admin, open the **Settings** tab → **Search**, and switch on **Visual search** to download EmbeddingGemma 2 (~520 MB) locally. Text recognition has its own switch there too.

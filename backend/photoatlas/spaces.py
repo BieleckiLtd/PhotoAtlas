@@ -118,6 +118,36 @@ def group_members(group: str) -> set[str]:
         return set()
 
 
+def _denied(path: Path) -> bool:
+    """True when the folder exists but PhotoAtlas may not list it."""
+    try:
+        with os.scandir(path) as it:
+            next(it, None)
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def unreadable_folders(cfg: Config, spaces: list[Space], username: str) -> list[dict]:
+    """Folders of this user's spaces that PhotoAtlas has no permission to read.
+
+    Includes the user's own Photos folder when it exists but isn't reachable at all
+    (it then never became a space).
+    """
+    out = [{"label": s.label, "path": str(s.root), "kind": s.kind} for s in spaces if _denied(s.root)]
+    if cfg.library.homes_dir and not any(s.kind == "personal" for s in spaces):
+        photos = Path(cfg.library.homes_dir) / username / cfg.library.personal_subdir
+        try:
+            photos.stat()
+        except PermissionError:
+            out.append({"label": "Personal", "path": str(photos), "kind": "personal"})
+        except OSError:
+            pass
+    return out
+
+
 def visible_spaces(spaces: list[Space], username: str) -> list[Space]:
     username = username.lower()
     return [s for s in spaces if s.kind == "shared" or s.owner == username]

@@ -301,8 +301,7 @@ def main() -> None:
         st.add_dir("conf")
         for name in ("privilege", "resource"):
             st.add_bytes(f"conf/{name}", (SPK / "conf" / name).read_bytes())
-        st.add_dir("WIZARD_UIFILES")
-        st.add_bytes("WIZARD_UIFILES/install_uifile", (SPK / "WIZARD_UIFILES" / "install_uifile").read_bytes())
+        # No install wizard: postinst finds the photo folders itself.
         for icon in ("PACKAGE_ICON.PNG", "PACKAGE_ICON_256.PNG"):
             st.add_bytes(icon, (SPK / icon).read_bytes())
         st.close()

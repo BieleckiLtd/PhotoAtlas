@@ -98,6 +98,35 @@ def test_homes_discovered_from_user_db_when_not_listable(cfg, library, monkeypat
     assert ids == {"shared", "home:alice", "home:bob"}  # no duplicate for "Alice"
 
 
+def test_folders_without_read_permission_are_reported(cfg, library, monkeypatch):
+    shared = os.path.normcase(str(library / "photo"))
+    alice_photos = os.path.normcase(str(library / "homes" / "alice" / "Photos"))
+    real_scandir, real_stat = os.scandir, os.stat
+
+    def scandir(path="."):
+        if os.path.normcase(str(path)) == shared:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_scandir(path)
+
+    def stat(path, *a, **kw):
+        if os.path.normcase(str(path)) == alice_photos:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_stat(path, *a, **kw)
+
+    monkeypatch.setattr(spaces_mod.os, "scandir", scandir)
+    spaces = discover_spaces(cfg)
+    alice = spaces_mod.visible_spaces(spaces, "alice")
+    assert [f["path"] for f in spaces_mod.unreadable_folders(cfg, alice, "alice")] == [str(library / "photo")]
+
+    # alice's home folder can't even be entered, so her Photos never became a space
+    monkeypatch.setattr(spaces_mod.os, "scandir", real_scandir)
+    monkeypatch.setattr(os, "stat", stat)
+    shared_only = [s for s in alice if s.kind == "shared"]
+    found = spaces_mod.unreadable_folders(cfg, shared_only, "alice")
+    assert found == [{"label": "Personal", "path": str(library / "homes" / "alice" / "Photos"), "kind": "personal"}]
+    assert spaces_mod.unreadable_folders(cfg, shared_only, "carol") == []  # no Photos folder at all
+
+
 def test_empty_shared_dir_is_ignored(cfg):
     cfg.library.shared_dirs = [""]
     assert all(s.kind == "personal" for s in discover_spaces(cfg))

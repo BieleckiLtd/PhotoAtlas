@@ -32,7 +32,7 @@ from .embed import ModelInstaller, SemanticIndex, is_enabled as semantic_is_enab
 from .ocr import is_enabled as ocr_is_enabled, set_enabled as set_ocr_enabled
 from .extensions import load_extensions
 from .search import Filters, build_query, order_sql, parse_bbox
-from .spaces import Space, group_members, visible_spaces
+from .spaces import Space, group_members, unreadable_folders, visible_spaces
 from .thumbs import RENDER_IMAGE_EXT, SIZES, WEB_IMAGE_EXT, full_view_jpeg, synology_film, thumb_for
 from .worker import Supervisor
 
@@ -606,6 +606,7 @@ def create_app(
             "last_scan": float(last) if last else None,
             "scan": supervisor.state.snapshot() if user.admin else {"running": supervisor.state.running},
             "semantic": semantic_status_payload(user),
+            "unreadable": unreadable_folders(cfg, user.spaces, user.username),
         }
 
     @app.post("/api/admin/rescan", status_code=202)

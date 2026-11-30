@@ -1,6 +1,7 @@
 #!/bin/sh
 # Create the default configuration on first install (kept on upgrades).
-# Wizard values are empty when installed with `synopkg install`; defaults apply.
+# There is no install wizard: the photo folders are found on their own. If PhotoAtlas
+# may not read one, the app says which folder and how to give it access.
 set -e
 umask 077
 
@@ -15,42 +16,41 @@ chmod 700 "$VAR" 2>/dev/null || true
 chmod 700 "$VAR/logs" "$VAR/tmp" "$VAR/cache" "$VAR/models"
 
 if [ ! -f "$CONF" ]; then
-    PA_SHARED_SET="0"
-    if [ "${wizard_shared_dir+x}" = "x" ]; then
-        PA_SHARED_SET="1"
-    fi
     PA_TEMPLATE="$TARGET/app/photoatlas.toml.in" \
     PA_CONF="$CONF" \
-    PA_SHARED="${wizard_shared_dir:-}" \
-    PA_SHARED_SET="$PA_SHARED_SET" \
-    PA_HOMES="${wizard_homes_dir:-/volume1/homes}" \
-    PA_ADMINS="${wizard_admins:-}" \
     "$PYTHON" - <<'PY'
 import json
 import os
+import re
 from pathlib import Path
 
 template = Path(os.environ["PA_TEMPLATE"]).read_text(encoding="utf-8")
 conf = Path(os.environ["PA_CONF"])
 
-def clean(value: str) -> str:
-    return "".join(ch for ch in value if ch >= " " and ch != "\x7f").strip()
 
-shared = clean(os.environ.get("PA_SHARED", ""))
-if os.environ.get("PA_SHARED_SET") != "1" and not shared and os.path.isdir("/volume1/photo"):
-    shared = "/volume1/photo"
-homes = clean(os.environ.get("PA_HOMES", "")) or "/volume1/homes"
-admins = [u for u in (clean(part) for part in os.environ.get("PA_ADMINS", "").split(",")) if u]
+def find_share(name: str) -> str:
+    """Path of a DSM shared folder on any volume, e.g. /volume2/photo, or ""."""
+    try:
+        vols = [v for v in os.listdir("/") if re.fullmatch(r"volume[0-9]+", v)]
+    except OSError:
+        return ""
+    for vol in sorted(vols, key=lambda v: int(v[6:])):
+        path = f"/{vol}/{name}"
+        if os.path.isdir(path):
+            return path
+    return ""
 
-shared_toml = json.dumps(shared) if shared else ""
-homes_toml = json.dumps(homes)
-admins_toml = ", ".join(json.dumps(u) for u in admins)
+
+# Synology Photos: the "photo" shared folder is the Shared Space (used only if it exists),
+# <homes>/<user>/Photos is each user's Personal Space.
+shared = find_share("photo")
+homes = find_share("homes") or "/volume1/homes"
 
 rendered = (
     template
-    .replace("@SHARED@", shared_toml)
-    .replace('"@HOMES@"', homes_toml)
-    .replace("@ADMINS@", admins_toml)
+    .replace("@SHARED@", json.dumps(shared) if shared else "")
+    .replace('"@HOMES@"', json.dumps(homes))
+    .replace("@ADMINS@", "")
 )
 
 tmp = conf.with_name(f"{conf.name}.tmp.{os.getpid()}")
