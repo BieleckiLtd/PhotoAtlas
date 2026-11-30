@@ -4,7 +4,8 @@ A photo is embedded once, in the low-priority worker process (``photoatlas
 embed-worker``): the vision encoder turns the picture into soft tokens, and
 the text model encodes them into one L2-normalised vector. A search phrase goes
 through the text model only (~1 s on the NAS), and the photos whose vectors are
-clearly closer to it than the rest of the library match. "donkey" (or "osioł")
+clearly closer to it than the rest of the library match. Queries are made
+language-neutral first, so Polish phrases do not favour photos with Polish text. "donkey" (or "osioł")
 finds donkeys without any keyword anywhere.
 
 On a Celeron N3060 a photo takes ~50 s, so the existing library is embedded once
@@ -224,8 +225,8 @@ class Embedder:
         )[0]
         return _normalize(out)
 
-    def embed_queries(self, queries: list[str]) -> np.ndarray:
-        """Search phrases -> (n, 768) unit vectors."""
+    def embed_queries(self, queries: list[str], neutral: bool = True) -> np.ndarray:
+        """Search phrases -> (n, 768) unit vectors; neutral: language-neutral (see neutral_language)."""
         encs = self.tokenizer.encode_batch([QUERY_PREFIX + q.strip() for q in queries])
         n = max(len(e.ids) for e in encs)
         ids = np.full((len(encs), n), self.pad_id, np.int64)
@@ -233,7 +234,8 @@ class Embedder:
         for i, e in enumerate(encs):
             ids[i, : len(e.ids)] = e.ids
             mask[i, : len(e.ids)] = 1
-        return self._run_text(ids, mask)
+        out = self._run_text(ids, mask)
+        return neutral_language(out) if neutral else out
 
     def embed_image(self, im: Image.Image) -> np.ndarray:
         """Photo -> (768,) unit vector."""
@@ -256,6 +258,36 @@ class Embedder:
 def _normalize(v: np.ndarray) -> np.ndarray:
     v = v.astype(np.float32, copy=False)
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+_lang_axis: tuple[np.ndarray, float] | None = None
+
+
+def lang_axis_model() -> str:
+    from . import lang_axis
+
+    return lang_axis.MODEL
+
+
+def neutral_language(v: np.ndarray) -> np.ndarray:
+    """Move query vectors to where English phrases sit on the model's language direction.
+
+    A Polish phrase is otherwise also close to every photo showing Polish text (memes,
+    screenshots), so "żyrafa" found memes and "giraffe" found giraffes. English phrases
+    barely move. The direction is measured once by tools/make_lang_axis.py.
+    """
+    global _lang_axis
+    if _lang_axis is None:
+        import base64
+
+        from . import lang_axis
+
+        axis = np.frombuffer(base64.b64decode("".join(lang_axis.AXIS_F16_B64)), "<f2").astype(np.float32)
+        _lang_axis = (axis / np.linalg.norm(axis), float(lang_axis.ENGLISH_LEVEL))
+    axis, level = _lang_axis
+    if lang_axis_model() != MODEL_ID or v.shape[-1] != axis.shape[0]:
+        return v
+    return _normalize(v - (v @ axis - level)[..., None] * axis)
 
 
 # --- index storage --------------------------------------------------------------

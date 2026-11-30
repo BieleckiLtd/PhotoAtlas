@@ -10,7 +10,9 @@ from fastapi.testclient import TestClient
 
 from photoatlas import db
 from photoatlas.api import create_app
-from photoatlas.embed import ModelInstaller, configured_name, models_installed, required_files, store_vector, bump_embed_gen
+from photoatlas.embed import (
+    ModelInstaller, configured_name, models_installed, neutral_language, required_files, store_vector, bump_embed_gen,
+)
 
 H = {"X-Requested-With": "PhotoAtlas"}
 
@@ -332,3 +334,28 @@ def test_semantic_search_ignores_photos_that_are_only_slightly_closer(cfg):
     give_scores(best=0.78)  # a real match stands well above the rest
     assert search() == [items[0]["id"]]
     conn.close()
+
+
+def test_queries_are_moved_to_the_english_level_of_the_language_direction():
+    import base64
+
+    from photoatlas import lang_axis
+
+    axis = np.frombuffer(base64.b64decode("".join(lang_axis.AXIS_F16_B64)), "<f2").astype(np.float32)
+    axis /= np.linalg.norm(axis)
+    rng = np.random.default_rng(3)
+    other = rng.standard_normal(768).astype(np.float32)
+    other -= (other @ axis) * axis
+    other /= np.linalg.norm(other)
+    level = lang_axis.ENGLISH_LEVEL
+
+    def query(at):  # a unit vector sitting at `at` on the language direction
+        return at * axis + np.sqrt(1 - at * at) * other
+
+    english, polish = query(level), query(0.16)
+    assert np.allclose(neutral_language(english), english, atol=1e-5)  # English phrases stay put
+    moved = neutral_language(polish)
+    assert abs(float(moved @ axis) - level) < 0.01 and abs(float(np.linalg.norm(moved)) - 1) < 1e-5
+    assert float(moved @ other) > 0.99  # what the phrase is about is kept
+    both = neutral_language(np.stack([english, polish]))
+    assert np.allclose(both[1], moved, atol=1e-6)
