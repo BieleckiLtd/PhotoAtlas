@@ -34,7 +34,8 @@ make sure it has **Read-only** access to your photo shared folders:
 
 Each DSM user sees the shared space (if configured) plus their own `homes/<user>/Photos` folder.
 The first scan starts automatically; text recognition (OCR) runs in the background at the
-lowest CPU priority.
+lowest CPU priority. Admins can switch it off under **Settings â†’ Search**; text already found
+stays searchable.
 
 > **Shared space visibility:** PhotoAtlas does **not** replicate Synology Photos' per-folder Shared Space permissions. Any folder listed under `library.shared_dirs` is visible to **all** allowed PhotoAtlas users (`auth.allowed_users`, or every DSM user if empty). Leave `shared_dirs` empty if you only want per-user personal spaces (`homes/<user>/Photos`).
 
@@ -55,10 +56,12 @@ PhotoAtlas listens on port `8771` (`8771/tcp` is registered in **Control Panel â
 To keep the `.spk` lightweight (~190 MB), the AI visual search model is **opt-in**:
 
 1. Sign in as a DSM administrator and open the **Settings** tab (bottom bar).
-2. Under **Visual search**, click **Turn on (520 MB download)**.
+2. Under **Search**, switch on **Visual search** (about 520 MB download).
 3. PhotoAtlas downloads the open-source EmbeddingGemma 2 (q8 ONNX) model from Hugging Face into
    `/var/packages/PhotoAtlas/var/models/embeddinggemma-2` and indexes photos in the background.
-4. You can turn it off or click **Delete download** at any time to reclaim disk space.
+   The counter under the switch shows photos done / all photos.
+4. You can switch it off at any time; the photos indexed so far are kept, so switching it on
+   again picks up where it left off.
 
 ### Speeding up a big library with a PC
 
