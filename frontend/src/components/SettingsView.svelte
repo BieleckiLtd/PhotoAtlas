@@ -127,9 +127,9 @@
   const dl = $derived(sem?.download || null);
   const downloading = $derived(dl?.state === 'downloading');
 
-  // Search features: a switch each, plus a progress line while there is work to do.
-  function work(running, done, all) {
-    return { line: `${running ? 'Working' : 'Waiting'} · ${pct1(done, all)}% · ${n(done)} of ${n(all)} photos`, bar: pct1(done, all) };
+  // Search features: a switch each, photos done / all photos, and a bar while there is work to do.
+  function counts(on, done, all, pending) {
+    return all ? { line: `${n(done)}/${n(all)}`, bar: on && pending ? pct1(done, all) : null } : {};
   }
   const features = $derived.by(() => {
     if (!status) return [];
@@ -143,7 +143,7 @@
         on: status.ocr_enabled,
         busy: ocrBusy,
         toggle: toggleOcr,
-        ...(status.ocr_enabled && status.ocr_pending ? work(status.ocr_running, ocrDone, ocrAll) : {}),
+        ...counts(status.ocr_enabled, ocrDone, ocrAll, status.ocr_pending),
       },
     ];
     if (sem) {
@@ -154,8 +154,8 @@
         extra = { line: `Downloading · ${p}%${dl.total ? ` · ${mb(dl.downloaded)} of ${mb(dl.total)}` : ''}`, bar: p };
       } else if (sem.enabled && !sem.installed && dl?.state === 'error') {
         extra = { line: 'Download failed', warn: true, retry: true };
-      } else if (sem.enabled && sem.installed && sem.pending) {
-        extra = work(sem.running, sem.done, semAll);
+      } else if (sem.enabled || sem.done) {
+        extra = counts(sem.enabled && sem.installed, sem.done, semAll, sem.pending);
       }
       list.push({
         key: 'sem',
