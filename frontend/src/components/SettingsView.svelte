@@ -94,7 +94,7 @@
     if (
       !sem?.installed &&
       !confirm(
-        'Turn on visual search?\n\nThis downloads about 520 MB to your NAS. Your photos never leave it.'
+        'Turn on visual search?\n\nThis downloads about 520 MB once. Your photos are not sent anywhere.'
       )
     ) {
       return;
@@ -119,27 +119,56 @@
     }
   }
 
-  // One decimal: on a NAS 1% of a big library can take hours.
+  // One decimal: for a big library 1% can take hours.
   const pct1 = (a, b) => (b ? Math.floor((a / b) * 1000) / 10 : 100);
   const mb = (bytes) => `${(bytes / 1e6).toFixed(0)} MB`;
-  // Both features word their progress the same way; the switch says whether they are on.
-  const progress = (running, done, all, pending) =>
-    pending ? `${running ? 'Working' : 'Waiting'} · ${pct1(done, all)}%` : 'Up to date';
+  const n = (x) => x.toLocaleString();
   const sem = $derived(status?.semantic || null);
   const dl = $derived(sem?.download || null);
   const downloading = $derived(dl?.state === 'downloading');
-  const dlPct = $derived(dl?.total ? Math.min(100, Math.round((dl.downloaded / dl.total) * 100)) : 0);
-  const total = $derived(sem ? sem.done + sem.pending + sem.failed : 0);
-  const statusText = $derived.by(() => {
-    if (!sem) return '';
-    if (downloading) return `Downloading · ${dlPct}%`;
-    if (!sem.installed) return dl?.state === 'error' ? 'Download failed' : 'Not downloaded';
-    return progress(sem.running, sem.done, total, sem.pending);
-  });
 
-  const ocrTotal = $derived(status ? status.ocr_done + status.ocr_pending + status.ocr_failed : 0);
-  const ocrDone = $derived(status ? status.ocr_done + status.ocr_failed : 0);
-  const ocrText = $derived(status ? progress(status.ocr_running, ocrDone, ocrTotal, status.ocr_pending) : '');
+  // Search features: a switch each, plus a progress line while there is work to do.
+  function work(running, done, all) {
+    return { line: `${running ? 'Working' : 'Waiting'} · ${pct1(done, all)}% · ${n(done)} of ${n(all)} photos`, bar: pct1(done, all) };
+  }
+  const features = $derived.by(() => {
+    if (!status) return [];
+    const ocrAll = status.ocr_done + status.ocr_pending + status.ocr_failed;
+    const ocrDone = status.ocr_done + status.ocr_failed;
+    const list = [
+      {
+        key: 'ocr',
+        title: 'Text recognition',
+        desc: 'Find photos by the words in them, like signs, menus or documents.',
+        on: status.ocr_enabled,
+        busy: ocrBusy,
+        toggle: toggleOcr,
+        ...(status.ocr_enabled && status.ocr_pending ? work(status.ocr_running, ocrDone, ocrAll) : {}),
+      },
+    ];
+    if (sem) {
+      const semAll = sem.done + sem.pending + sem.failed;
+      let extra = {};
+      if (downloading) {
+        const p = dl.total ? Math.min(100, Math.round((dl.downloaded / dl.total) * 100)) : 0;
+        extra = { line: `Downloading · ${p}%${dl.total ? ` · ${mb(dl.downloaded)} of ${mb(dl.total)}` : ''}`, bar: p };
+      } else if (sem.enabled && !sem.installed && dl?.state === 'error') {
+        extra = { line: 'Download failed', warn: true, retry: true };
+      } else if (sem.enabled && sem.installed && sem.pending) {
+        extra = work(sem.running, sem.done, semAll);
+      }
+      list.push({
+        key: 'sem',
+        title: 'Visual search',
+        desc: 'Find photos by what’s in them, like “donkey” or “sunset”.',
+        on: sem.enabled,
+        busy,
+        toggle: toggleSemantic,
+        ...extra,
+      });
+    }
+    return list;
+  });
 </script>
 
 <div class="page">
@@ -178,98 +207,36 @@
   </section>
   {#if libNote}<p class="foot">{libNote}</p>{/if}
 
-  {#if session.user.admin}
-    <h2>Visual search</h2>
-    <section class="group">
-      <p class="desc">Find photos by what’s in them, like “donkey” or “sunset”.</p>
-      {#if !sem}
-        <p class="row muted">Loading…</p>
-      {:else}
-        <div class="row">
-          <span>Visual search</span>
-          <button
-            class="switch"
-            role="switch"
-            aria-checked={sem.enabled}
-            aria-label="Visual search"
-            onclick={toggleSemantic}
-            disabled={busy}
-          ><span></span></button>
-        </div>
-        {#if sem.enabled}
-          <div class="row">
-            <span>Status</span>
-            <b class:warn={dl?.state === 'error'}>{statusText}</b>
-          </div>
-        {/if}
-        {#if downloading}
-          <div class="row col" aria-label="Download progress">
-            <div class="bar"><div class="fill" style="width: {dlPct}%"></div></div>
-            <span class="muted small">
-              {dl.total ? `${mb(dl.downloaded)} of ${mb(dl.total)}` : mb(dl.downloaded)}
-            </span>
-          </div>
-        {:else if sem.enabled && sem.installed}
-          <div class="row col">
-            <div class="bar"><div class="fill" style="width: {pct1(sem.done, total)}%"></div></div>
-            <span class="muted small">
-              {sem.done.toLocaleString()} of {total.toLocaleString()} photos ready{sem.failed ? ` · ${sem.failed.toLocaleString()} skipped` : ''}
-            </span>
-          </div>
-        {/if}
-        {#if sem.enabled && dl?.state === 'error'}
-          {#if dl.error}<p class="row warn small">Download failed: {dl.error}</p>{/if}
-          <div class="actions">
-            <button class="primary" onclick={enable} disabled={busy}>Try again</button>
-          </div>
-        {/if}
-      {/if}
-    </section>
-    <p class="foot">
-      {sem && !sem.installed && !downloading ? 'Turning it on downloads about 520 MB to your NAS. ' : ''}This runs slowly in
-      the background, so a big library can take days. Photos show up in search as they’re ready.
-    </p>
-    {#if note}<p class="foot">{note}</p>{/if}
-  {/if}
-
-  <h2>Text recognition</h2>
+  <h2>Search</h2>
   <section class="group">
-    <p class="desc">Finds text in photos, like signs, menus and documents.</p>
     {#if !status}
       <p class="row muted">Loading…</p>
     {:else}
-      {#if session.user.admin}
-        <div class="row">
-          <span>Text recognition</span>
-          <button
-            class="switch"
-            role="switch"
-            aria-checked={status.ocr_enabled}
-            aria-label="Text recognition"
-            onclick={toggleOcr}
-            disabled={ocrBusy}
-          ><span></span></button>
+      {#each features as f (f.key)}
+        <div class="feature">
+          <div class="ftext">
+            <span>{f.title}</span>
+            <span class="fdesc">{f.desc}</span>
+            {#if f.line}<span class="fline" class:warn={f.warn}>{f.line}</span>{/if}
+            {#if f.bar != null}<div class="bar"><div class="fill" style="width: {f.bar}%"></div></div>{/if}
+            {#if f.retry && session.user.admin}<button class="link" onclick={enable} disabled={busy}>Try again</button>{/if}
+          </div>
+          {#if session.user.admin}
+            <button class="switch" role="switch" aria-checked={f.on} aria-label={f.title} onclick={f.toggle} disabled={f.busy}
+              ><span></span></button
+            >
+          {:else}
+            <span class="muted">{f.on ? 'On' : 'Off'}</span>
+          {/if}
         </div>
-      {/if}
-      {#if status.ocr_enabled || !session.user.admin}
-        <div class="row">
-          <span>Status</span>
-          <b>{status.ocr_enabled ? ocrText : 'Off'}</b>
-        </div>
-      {/if}
-      {#if status.ocr_enabled}
-        <div class="row col">
-          <div class="bar"><div class="fill" style="width: {pct1(ocrDone, ocrTotal)}%"></div></div>
-          <span class="muted small">
-            {ocrDone.toLocaleString()} of {ocrTotal.toLocaleString()} photos done · {status.with_text.toLocaleString()} with text
-          </span>
-        </div>
-      {/if}
+      {/each}
     {/if}
   </section>
-  {#if status && !status.ocr_enabled && status.with_text}
-    <p class="foot">Text found so far stays searchable.</p>
-  {/if}
+  <p class="foot">
+    Going through a large library for the first time can take a long time, even days. Photos become searchable as
+    they’re done.{status && !status.ocr_enabled && status.with_text ? ' Text found so far stays searchable.' : ''}
+  </p>
+  {#if note}<p class="foot warn">{note}</p>{/if}
 
   <h2>App</h2>
   <section class="group">
@@ -319,13 +286,6 @@
     box-shadow: var(--shadow);
     overflow: hidden;
   }
-  .desc {
-    margin: 0;
-    padding: 12px 16px;
-    font-size: 14px;
-    line-height: 1.4;
-    color: var(--text-secondary);
-  }
   .row {
     display: flex;
     align-items: center;
@@ -335,10 +295,43 @@
     padding: 11px 16px;
     border-top: 0.5px solid var(--separator);
   }
-  .row.col {
+  .feature {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 16px;
+  }
+  .feature + .feature {
+    border-top: 0.5px solid var(--separator);
+  }
+  .ftext {
+    flex: 1;
+    min-width: 0;
+    display: flex;
     flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
+    gap: 2px;
+  }
+  .fdesc,
+  .fline {
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--text-secondary);
+  }
+  .fline {
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ftext .bar {
+    margin-top: 4px;
+  }
+  .link {
+    align-self: flex-start;
+    padding: 0;
+    margin-top: 2px;
+    background: none;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 500;
   }
   .row b {
     font-weight: 600;
@@ -358,10 +351,6 @@
   }
   .muted {
     color: var(--text-secondary);
-  }
-  .small {
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
   }
   .warn {
     color: var(--danger);
