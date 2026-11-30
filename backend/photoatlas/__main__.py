@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     p_exp = sub.add_parser("backfill-export", help="write a batch of photos waiting for OCR / visual search as a tar stream to stdout")
     p_exp.add_argument("--limit", type=int, default=500)
     p_exp.add_argument("--only", choices=["ocr", "embed"], help="export for one queue only")
+    p_exp.add_argument("--vectors", action="store_true", help="instead write all visual search vectors (.npz), for tuning")
     p_imp = sub.add_parser("backfill-import", help="store results computed on a PC (.npz file, or - for stdin)")
     p_imp.add_argument("file")
     p_ocr = sub.add_parser("ocr-test", help="OCR the given image files and print the text")
@@ -120,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
         from .backfill import export_pending
 
         setup_logging("warning")
+        if args.vectors:
+            from .backfill import export_vectors
+
+            print(f"Exported {export_vectors(cfg, sys.stdout.buffer)} vectors", file=sys.stderr)
+            return 0
         n = export_pending(cfg, sys.stdout.buffer, args.limit, ocr=args.only != "embed", embed=args.only != "ocr")
         print(f"Exported {n} photos", file=sys.stderr)
         return 0

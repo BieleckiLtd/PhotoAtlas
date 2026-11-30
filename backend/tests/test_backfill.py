@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from photoatlas import db
 from photoatlas.api import create_app
-from photoatlas.backfill import export_pending, import_results, read_export, write_results
+from photoatlas.backfill import export_pending, export_vectors, import_results, read_export, write_results
 from photoatlas.embed import configured_name
 
 H = {"X-Requested-With": "PhotoAtlas"}
@@ -69,6 +69,14 @@ def test_export_import_round_trip(cfg, tmp_path):
         c.post("/api/auth/login", json={"username": "alice", "password": "alice-pw"}, headers=H)
         items = c.get("/api/photos", params={"q": "zlotym"}).json()["items"]
         assert [it["id"] for it in items] == [target["id"]]
+
+    # All stored vectors can be pulled to a PC for measuring search cutoffs.
+    out = io.BytesIO()
+    assert export_vectors(cfg, out) == len(embed_items)
+    dump = np.load(io.BytesIO(out.getvalue()))
+    assert str(dump["model"]) == configured_name(cfg)
+    assert sorted(dump["ids"].tolist()) == sorted(it["id"] for it in embed_items)
+    assert dump["vecs"].shape == (len(embed_items), 768) and len(dump["paths"]) == len(embed_items)
 
     # Importing the same results again changes nothing.
     again = import_results(cfg, io.BytesIO(buf.getvalue()))

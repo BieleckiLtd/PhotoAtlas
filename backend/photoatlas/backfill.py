@@ -120,6 +120,31 @@ def export_pending(cfg, out: BinaryIO, limit: int = 500, ocr: bool = True, embed
     return len(items)
 
 
+def export_vectors(cfg, out: BinaryIO) -> int:
+    """Write every stored visual search vector (.npz) so search cutoffs can be measured on a PC."""
+    conn = db.connect(cfg.db_path)
+    try:
+        rows = conn.execute(
+            "SELECT e.photo_id, p.kind, p.relpath, length(coalesce(p.ocr_text, '')), e.vec FROM embeddings e "
+            "JOIN photos p ON p.id = e.photo_id WHERE e.model = ? AND p.hidden = 0 ORDER BY e.photo_id",
+            (configured_name(cfg),),
+        ).fetchall()
+    finally:
+        conn.close()
+    buf = io.BytesIO()
+    np.savez(
+        buf,
+        model=np.array(configured_name(cfg)),
+        ids=np.array([r[0] for r in rows], np.int64),
+        kinds=np.array([r[1] for r in rows]),
+        paths=np.array([r[2] for r in rows]),
+        text_len=np.array([r[3] for r in rows], np.int64),
+        vecs=np.frombuffer(b"".join(r[4] for r in rows), np.float16).reshape(len(rows), -1),
+    )
+    out.write(buf.getvalue())
+    return len(rows)
+
+
 def write_results(fh: BinaryIO, ocr: list[dict], embed_model: str | None, vectors: list[tuple[dict, np.ndarray]]) -> None:
     """The PC side: ocr = [{id, size, mtime, text, boxes}], vectors = [(item, vec)]."""
     dim = len(vectors[0][1]) if vectors else 0
