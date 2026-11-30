@@ -75,7 +75,24 @@
   let root;
   let stage;
 
-  let liveLoop = $state(false); // persists while navigating
+  // Turned on once, Live Photos keep playing on every photo (remembered on this device).
+  const LIVE_KEY = 'pa.liveLoop';
+  let liveLoop = $state(readLiveLoop());
+  function readLiveLoop() {
+    try {
+      return localStorage.getItem(LIVE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+  $effect(() => {
+    const on = liveLoop;
+    try {
+      localStorage.setItem(LIVE_KEY, on ? '1' : '0');
+    } catch {
+      /* storage unavailable */
+    }
+  });
   let liveHeld = $state(false);
   let liveShow = $state(false);
   let livePrime = $state(false);

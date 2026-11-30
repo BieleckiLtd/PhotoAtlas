@@ -65,6 +65,7 @@
       localStorage.removeItem('pa.recent');
       localStorage.removeItem('pa.mapView');
       localStorage.removeItem('pa.sort');
+      localStorage.removeItem('pa.liveLoop');
     } catch {
       /* storage unavailable */
     }
