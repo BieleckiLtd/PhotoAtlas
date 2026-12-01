@@ -70,12 +70,8 @@ def validate_request(req: LoginRequest) -> None:
         raise AuthError("otp_invalid", "The code must be 6–8 digits.")
 
 
-def detect_dsm_endpoints(synoinfo: Path = _SYNOINFO_PATH) -> list[tuple[str, bool]]:
-    """Return candidate local DSM endpoints as ``(base_url, verify_tls)`` tuples.
-
-    Reads ``/etc/synoinfo.conf`` when present on a Synology NAS so custom DSM ports
-    and forced-HTTPS configurations work automatically without manual edits.
-    """
+def dsm_web_ports(synoinfo: Path = _SYNOINFO_PATH) -> tuple[int, int, bool]:
+    """DSM's web ports from ``/etc/synoinfo.conf``: ``(http_port, https_port, https_force)``."""
     http_port, https_port, https_force = 5000, 5001, False
     try:
         text = synoinfo.read_text(encoding="utf-8", errors="ignore")
@@ -93,6 +89,16 @@ def detect_dsm_endpoints(synoinfo: Path = _SYNOINFO_PATH) -> list[tuple[str, boo
                 https_force = True
     except OSError:
         pass
+    return http_port, https_port, https_force
+
+
+def detect_dsm_endpoints(synoinfo: Path = _SYNOINFO_PATH) -> list[tuple[str, bool]]:
+    """Return candidate local DSM endpoints as ``(base_url, verify_tls)`` tuples.
+
+    Reads ``/etc/synoinfo.conf`` when present on a Synology NAS so custom DSM ports
+    and forced-HTTPS configurations work automatically without manual edits.
+    """
+    http_port, https_port, https_force = dsm_web_ports(synoinfo)
     http_ep = (f"http://127.0.0.1:{http_port}", True)
     # Loopback DSM HTTPS uses the NAS's certificate (issued for its hostname, not 127.0.0.1).
     https_ep = (f"https://127.0.0.1:{https_port}", False)

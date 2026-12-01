@@ -17,16 +17,17 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from starlette.datastructures import MutableHeaders
 from starlette.staticfiles import StaticFiles
 
-from . import STATIC_DIR, __version__, app_version, build_info, db
+from . import INSTALL_ROOT, STATIC_DIR, __version__, app_version, build_info, db
 from .auth import (
     COOKIE_NAME, AuthError, DevAuthenticator, DsmAuthenticator, LoginRequest, RateLimiter,
-    SessionStore, validate_request,
+    SessionStore, dsm_web_ports, validate_request,
 )
+from .dsm_sso import consume_ticket
 from .config import Config
 from .embed import ModelInstaller, SemanticIndex, is_enabled as semantic_is_enabled, models_installed, set_enabled as set_semantic_enabled
 from .ocr import is_enabled as ocr_is_enabled, set_enabled as set_ocr_enabled
@@ -370,6 +371,25 @@ def create_app(
             "download": installer.status(),
         }
 
+    # DSM sign-in page in the package's DSM web folder (only inside an installed .spk).
+    dsm_sso_page = INSTALL_ROOT / "ui" / "sso.html"
+
+    def dsm_sso_on() -> bool:
+        return cfg.auth.mode == "dsm" and cfg.auth.dsm_sso and dsm_sso_page.is_file()
+
+    def dsm_sso_url(request: Request) -> str | None:
+        """DSM sign-in address for a browser that reaches PhotoAtlas directly (not via a proxy)."""
+        if not dsm_sso_on() or "x-forwarded-for" in request.headers or "x-forwarded-host" in request.headers:
+            return None
+        host = request.url.hostname
+        if not host:
+            return None
+        if ":" in host:
+            host = f"[{host}]"
+        http_port, https_port, https_force = dsm_web_ports()
+        scheme, port = ("https", https_port) if https_force or request.url.scheme == "https" else ("http", http_port)
+        return f"{scheme}://{host}:{port}/webman/3rdparty/{INSTALL_ROOT.name}/sso.html"
+
     def start_session(username: str, request: Request, resp: Response) -> None:
         token = sessions.create(username, client_ip(request), request.headers.get("user-agent"))
         resp.set_cookie(
@@ -418,7 +438,7 @@ def create_app(
 
     # --- public ---------------------------------------------------------
     @app.get("/api/config")
-    def get_config():
+    def get_config(request: Request):
         info = build_info()
         payload: dict[str, Any] = {
             "version": info["version"],
@@ -428,6 +448,7 @@ def create_app(
             "tile_attribution": cfg.server.tile_attribution,
             "tile_max_zoom": cfg.server.tile_max_zoom,
             "auth_mode": cfg.auth.mode,
+            "dsm_sso_url": dsm_sso_url(request),
             "semantic_ready": semantic.available() and semantic.vector_count() >= 2,
         }
         for provider in config_providers:
@@ -470,6 +491,23 @@ def create_app(
         log.info("Login ok for %r from %s", username, ip)
         user = User(username, visible_spaces(supervisor.spaces, username), is_admin(username))
         resp = JSONResponse(me_payload(user))
+        start_session(username, request, resp)
+        return resp
+
+    @app.get("/api/auth/dsm")
+    def dsm_sign_in(request: Request, ticket: str = ""):
+        """Finish DSM sign-in: a one-time ticket from the package's DSM page -> PhotoAtlas session."""
+        for guard in login_guards:
+            blocked_resp = guard(request)
+            if blocked_resp is not None:
+                return blocked_resp
+        username = consume_ticket(cfg.data_dir, ticket) if dsm_sso_on() else None
+        username = username.lower() if username else None
+        if not allowed(username):
+            log.info("DSM sign-in failed from %s", client_ip(request))
+            return RedirectResponse("/#/sso-failed", status_code=303, headers={"Cache-Control": "no-store"})
+        log.info("DSM sign-in ok for %r from %s", username, client_ip(request))
+        resp = RedirectResponse("/", status_code=303, headers={"Cache-Control": "no-store"})
         start_session(username, request, resp)
         return resp
 

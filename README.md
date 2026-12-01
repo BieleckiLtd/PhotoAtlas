@@ -18,12 +18,12 @@ Self-hosted photo map and OCR search browser for **Synology DSM 7.2+**. Browse y
 ## Install on Synology
 
 1. **Add the PhotoAtlas package source** (one time; Package Center then also offers updates):
-   - **Package Center → Settings → General → Trust Level:** choose **Any publisher**.
-   - **Package Center → Settings → Package Sources → Add:** Name `PhotoAtlas`, Location `https://photoatlas.bieleckiltd.workers.dev`.
+   **Package Center → Settings → Package Sources → Add:** Name `PhotoAtlas`, Location `https://photoatlas.bieleckiltd.workers.dev`.
+   *(If your DSM has a **Trust Level** option under Settings → General, set it to **Any publisher**. Newer DSM versions don't have it.)*
 2. **Install:** open the **Community** tab and click **Install** on **PhotoAtlas**. Package Center picks the right package for your NAS CPU, and there are no setup questions.
 
    *Or install manually:* download the `.spk` for your NAS CPU (`x86_64` or `aarch64`) from [GitHub Releases](https://github.com/BieleckiLtd/PhotoAtlas/releases) and use **Package Center → Manual Install**.
-3. **Open & sign in** via Package Center, DSM Main Menu, or `http://<your-NAS-IP>:8771` using your normal DSM username, password, and 2FA code.
+3. **Open:** click **Open** in Package Center or **PhotoAtlas** in the DSM Main Menu. You're signed in with your DSM account, like in Synology Photos. At `http://<your-NAS-IP>:8771` PhotoAtlas also uses your DSM sign-in if you're signed in to DSM in that browser; otherwise sign in with your DSM username, password and 2FA code.
 
 PhotoAtlas finds your Synology Photos folders on its own: each user's Personal Space (`homes/<user>/Photos`) and the Shared Space (the `photo` shared folder, if you have one). It only reads them. If it isn't allowed to read a folder, the app names the folder and shows how to give access (also in [docs/DEPLOY.md](docs/DEPLOY.md#2-folder-access)). Everyone who can sign in sees the Shared Space.
 

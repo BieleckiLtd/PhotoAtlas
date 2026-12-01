@@ -3,6 +3,23 @@
   import { ext } from '@ext';
   import { api } from '../lib/api.js';
   import { session } from '../lib/state.svelte.js';
+  import { markSsoTried, ssoFailedOnLoad, ssoTried } from '../lib/dsm-sso.js';
+
+  // DSM sign-in: when this browser reaches PhotoAtlas directly on the NAS, try the DSM
+  // session first (once per tab) so nobody has to type a password.
+  const ssoUrl = session.config?.dsm_sso_url || '';
+  let redirecting = $state(false);
+  if (ssoUrl && !ssoFailedOnLoad && !ssoTried() && !ext.isCustomLogin?.(session.config)) {
+    markSsoTried();
+    redirecting = true;
+    location.replace(ssoUrl);
+  }
+
+  function dsmSignIn() {
+    markSsoTried();
+    redirecting = true;
+    location.assign(ssoUrl);
+  }
 
   let username = $state('');
   let password = $state('');
@@ -43,12 +60,21 @@
 <div class="login">
   {#if ext.isCustomLogin?.(session.config) && ext.LoginOverride}
     <ext.LoginOverride />
+  {:else if redirecting}
+    <div class="card" aria-busy="true">
+      <img class="logo" src="/icons/icon-192.png" alt="" width="72" height="72" />
+      <h1>PhotoAtlas</h1>
+      <p class="sub">Signing in with DSM…</p>
+    </div>
   {:else}
   <form class="card" onsubmit={submit}>
     <img class="logo" src="/icons/icon-192.png" alt="" width="72" height="72" />
     <h1>PhotoAtlas</h1>
     {#if step === 'credentials'}
       <p class="sub">Sign in with your Synology account</p>
+      {#if ssoFailedOnLoad}
+        <p class="note">DSM sign-in didn’t work in this browser. Use your DSM account below instead.</p>
+      {/if}
       <label>
         <span>Username</span>
         <input
@@ -88,6 +114,8 @@
     </button>
     {#if step === 'otp'}
       <button type="button" class="link" onclick={back}>Use a different account</button>
+    {:else if ssoUrl}
+      <button type="button" class="link" onclick={dsmSignIn}>Sign in with my DSM session</button>
     {/if}
     {#if session.config?.auth_mode === 'dev'}
       <p class="dev">Development mode — DSM is not used for sign-in.</p>
@@ -175,6 +203,11 @@
   .link {
     color: var(--accent);
     font-size: 15px;
+  }
+  .note {
+    margin: -4px 0 0;
+    color: var(--text-secondary);
+    font-size: 14px;
   }
   .error {
     margin: 0;

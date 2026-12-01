@@ -11,7 +11,7 @@ What goes into the package (``package.tgz`` inside the .spk):
     resources/     OCR models + GeoNames database (no internet needed at runtime;
                    optional AI visual search models are downloaded on demand if opted in)
     conf/          DSM firewall / port-forwarding service definition (PhotoAtlas.sc)
-    ui/            DSM main-menu entry (opens http://<NAS-IP>:8771/)
+    ui/            DSM main-menu entry + DSM sign-in page (sso.html/sso.cgi)
     bin/photoatlas CLI wrapper (linked to /usr/local/bin)
 
 Everything is assembled with ``tarfile`` so file modes and symlinks are correct
@@ -262,6 +262,9 @@ def main() -> None:
         tb.add_dir("ui")
         tb.add_tree(SPK / "package" / "ui" / "images", "ui/images")
         tb.add_bytes("ui/config", (SPK / "package" / "ui" / "config.in").read_bytes().replace(b"\r\n", b"\n"))
+        # DSM sign-in page, served by DSM at /webman/3rdparty/PhotoAtlas/ (see photoatlas/dsm_sso.py)
+        for name, mode in (("sso.html", 0o644), ("sso.js", 0o644), ("sso.cgi", 0o755)):
+            tb.add_bytes(f"ui/{name}", (SPK / "package" / "ui" / name).read_bytes().replace(b"\r\n", b"\n"), mode)
         if (ROOT / "THIRD_PARTY_NOTICES.txt").is_file():
             tb.add_bytes(
                 "THIRD_PARTY_NOTICES.txt",

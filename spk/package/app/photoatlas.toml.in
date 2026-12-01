@@ -23,6 +23,8 @@ timezone = ""
 [auth]
 # DSM username + password (+ 2FA code) via Synology's local SYNO.API.Auth web API.
 mode = "dsm"
+# Opening PhotoAtlas from DSM signs you in with your DSM session (no password form).
+dsm_sso = true
 # "auto" detects DSM's local HTTP/HTTPS port from /etc/synoinfo.conf (default 5000/5001).
 dsm_url = "auto"
 session_days = 30

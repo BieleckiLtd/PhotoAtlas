@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { ext } from '@ext';
   import { api, setUnauthorizedHandler } from './lib/api.js';
+  import { clearSsoTried } from './lib/dsm-sso.js';
   import { session, ui, selection, initRouter, openPhoto, endSelection } from './lib/state.svelte.js';
   import { observeServerConfig } from './lib/updater.svelte.js';
   import Login from './components/Login.svelte';
@@ -48,6 +49,7 @@
     }
     try {
       session.user = await api.me();
+      clearSsoTried(); // signed in: a later sign-out/expiry may try DSM sign-in again
     } catch {
       session.user = null;
     }

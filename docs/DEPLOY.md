@@ -11,10 +11,10 @@ and stores its index, cache, optional models, and logs inside `/var/packages/Pho
 ## 1. Install the Package
 
 - **From the PhotoAtlas package source** (recommended; Package Center then also offers updates):
-  1. Open **Package Center → Settings → General** and set **Trust Level** to **Any publisher**.
-     PhotoAtlas isn't signed by Synology, and DSM 7 offers no signing for third-party packages.
-  2. Open **Package Center → Settings → Package Sources → Add**. Enter Name `PhotoAtlas` and Location `https://photoatlas.bieleckiltd.workers.dev`.
-  3. Open the **Community** tab, find **PhotoAtlas** and click **Install**. Package Center picks the
+  1. Open **Package Center → Settings → Package Sources → Add**. Enter Name `PhotoAtlas` and Location `https://photoatlas.bieleckiltd.workers.dev`.
+     If your DSM has a **Trust Level** option under **Settings → General**, set it to **Any publisher**
+     (PhotoAtlas isn't signed by Synology). Newer DSM versions, such as 7.4, don't have this option.
+  2. Open the **Community** tab, find **PhotoAtlas** and click **Install**. Package Center picks the
      `x86_64` or `aarch64` package for your NAS.
 - **Manual Install** (`.spk` from [GitHub Releases](https://github.com/BieleckiLtd/PhotoAtlas/releases) or built locally):
   open **Package Center → Manual Install** and select the `.spk` for your NAS architecture (`x86_64` or `aarch64`).
@@ -42,9 +42,15 @@ PhotoAtlas therefore checks which folders it may read. If one is blocked, **Sett
 
 ## 3. Open PhotoAtlas
 
-- Click **Open** in Package Center, click **PhotoAtlas** in the DSM Main Menu, or open:
-  `http://<your-NAS-IP>:8771`
-- Sign in with your normal **Synology DSM username and password** (2FA / OTP is supported).
+- Click **Open** in Package Center or **PhotoAtlas** in the DSM Main Menu. PhotoAtlas signs you in
+  with your DSM session, like Synology Photos: no password form.
+- At `http://<your-NAS-IP>:8771` PhotoAtlas first tries the same DSM sign-in (when you're signed in to
+  DSM in that browser). Otherwise, and behind a reverse proxy, sign in with your **DSM username and
+  password** (2FA / OTP is supported).
+- How DSM sign-in works: the package's page on DSM (`/webman/3rdparty/PhotoAtlas/sso.html`) asks DSM
+  which user is signed in (DSM's `authenticate.cgi`, which needs the session's SynoToken that only DSM's
+  own pages can read) and hands PhotoAtlas a one-time ticket that is valid for 60 seconds. To turn it off,
+  set `dsm_sso = false` under `[auth]` in the config (§6).
 - PhotoAtlas automatically detects DSM's local HTTP/HTTPS port (including custom ports and forced-HTTPS DSM settings).
 
 Each DSM user sees the shared space (if configured) plus their own `homes/<user>/Photos` folder.

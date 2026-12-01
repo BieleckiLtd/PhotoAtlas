@@ -5,9 +5,8 @@
       "title": "PhotoAtlas",
       "desc": "Photo map and search",
       "icon": "images/PhotoAtlas_{0}.png",
-      "protocol": "http",
-      "port": "8771",
-      "url": "/",
+      "url": "webman/3rdparty/PhotoAtlas/sso.html",
+      "urlTarget": "_photoatlas",
       "allUsers": true,
       "grantPrivilege": "all",
       "advanceGrantPrivilege": true

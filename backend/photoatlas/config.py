@@ -60,6 +60,8 @@ class AuthConfig:
     dsm_url: str = "auto"
     dsm_verify_tls: bool = True
     dsm_session_name: str = "PhotoAtlas"
+    # Opening PhotoAtlas from DSM signs you in with your DSM session (no password form).
+    dsm_sso: bool = True
     session_days: int = 30
     allowed_users: list[str] = field(default_factory=list)  # empty = any DSM user
     admins: list[str] = field(default_factory=list)

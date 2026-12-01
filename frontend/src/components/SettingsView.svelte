@@ -3,6 +3,7 @@
   import { ext } from '@ext';
   import { api } from '../lib/api.js';
   import { accessHelp } from '../lib/access.js';
+  import { markSsoTried } from '../lib/dsm-sso.js';
   import { session } from '../lib/state.svelte.js';
   import { appUpdate, applyUpdate, checkForUpdate } from '../lib/updater.svelte.js';
   import Icon from './Icon.svelte';
@@ -47,6 +48,7 @@
 
   async function logout() {
     accountBusy = true;
+    markSsoTried(); // show the sign-in form after signing out, not an instant DSM sign-in
     libNote = '';
     try {
       await api.logout();
