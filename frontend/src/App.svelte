@@ -13,6 +13,7 @@
   import Viewer from './components/Viewer.svelte';
   import TabBar from './components/TabBar.svelte';
   import UpdateBanner from './components/UpdateBanner.svelte';
+  import ConfirmDialog from './components/ConfirmDialog.svelte';
 
   let visited = $state({ map: false, library: false, search: false, settings: false });
 
@@ -90,6 +91,7 @@
 {/if}
 <UpdateBanner hasTabBar={Boolean(session.ready && session.user)} />
 {#if ui.notice}<div class="notice" role="status">{ui.notice}</div>{/if}
+<ConfirmDialog />
 
 <style>
   .splash {

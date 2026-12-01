@@ -3,6 +3,7 @@
   import { ext } from '@ext';
   import { api } from '../lib/api.js';
   import { accessHelp } from '../lib/access.js';
+  import { ask } from '../lib/dialog.svelte.js';
   import { markSsoTried } from '../lib/dsm-sso.js';
   import { session } from '../lib/state.svelte.js';
   import { appUpdate, applyUpdate, checkForUpdate } from '../lib/updater.svelte.js';
@@ -93,16 +94,23 @@
     }
   }
 
-  function enable() {
-    if (
-      !sem?.installed &&
-      !confirm(
-        'Turn on visual search?\n\nThis downloads about 520 MB once. Your photos are not sent anywhere.'
-      )
-    ) {
-      return;
-    }
-    run(api.enableSemantic, () => '');
+  async function enable() {
+    const ok =
+      sem?.installed ||
+      (await ask({
+        title: 'Turn on visual search?',
+        points: [
+          { icon: 'download', text: 'Downloads an AI model (about 520 MB) to your NAS, once.' },
+          { icon: 'lock', text: 'Runs on your NAS. Your photos never leave it.' },
+          {
+            icon: 'refresh',
+            text: 'Your NAS then goes through every photo in the background. A large library can take days; photos become searchable as they’re done.',
+          },
+        ],
+        cancel: 'Not now',
+        confirm: 'Turn on',
+      }));
+    if (ok) run(api.enableSemantic, () => '');
   }
 
   const disable = () => run(api.disableSemantic, () => '');
