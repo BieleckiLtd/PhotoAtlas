@@ -7,10 +7,25 @@
   import { onMount, untrack } from 'svelte';
   import { ext as appExt } from '@ext';
   import L from 'leaflet';
-  import { ownerSource } from '../lib/api.js';
+  import { ownerSource, copyText } from '../lib/api.js';
   import { formatBytes, formatDateTimeLine, formatDuration, formatRelativeDay, formatTime, highlight } from '../lib/format.js';
+  import {
+    compareCaret,
+    extractText,
+    fullSelection,
+    hitTestLine,
+    isAllSelected,
+    isEmptySelection,
+    layoutLines,
+    nearestCaret,
+    normalizeSelection,
+    parseOcrBoxes,
+    selectionGeometry,
+    wordBoundsAt,
+  } from '../lib/liveText.js';
   import { ui, session, closeViewer, showOnMap } from '../lib/state.svelte.js';
   import Icon from './Icon.svelte';
+  import LiveTextOverlay from './LiveTextOverlay.svelte';
 
   // Originals the browser can render directly; non-web formats in RENDER_EXT
   // are transcoded to a cached full-resolution JPEG on demand (?web=true).
@@ -18,6 +33,8 @@
   const RENDER_EXT = new Set(['heic', 'heif', 'tif', 'tiff']);
   // A press on LIVE shorter than this toggles looping; longer is a hold.
   const HOLD_MS = 250;
+  // Hold a finger over detected text for this long to select it (iOS Live Text).
+  const TEXT_HOLD_MS = 380;
   const ZOOM_STEP = 1.5;
   // Filmstrip geometry: thumb width / gap / height / margin around the current one.
   const TW = 22;
@@ -73,7 +90,18 @@
   let sw = $state(window.innerWidth);
   let sh = $state(window.innerHeight);
   let root;
-  let stage;
+  let stage = $state(null);
+
+  // Live Text: hold over text on the image (or tap the Live Text button) to select & copy.
+  let textMode = $state(false);
+  let selAnchor = $state(null);
+  let selFocus = $state(null);
+  let handleDrag = $state(null);
+  let textDragging = $state(false);
+  let hoveringText = $state(false);
+  let textHoldTimer;
+  let lastTextTap = 0;
+  let lastTextLine = -1;
 
   // Turned on once, Live Photos keep playing on every photo (remembered on this device).
   const LIVE_KEY = 'pa.liveLoop';
@@ -169,9 +197,34 @@
   // stretches that bitmap when zoomed. Drawing the visible crop of the full
   // image onto a viewport-sized Retina canvas keeps deep zoom pixel-sharp.
   const wantCanvas = $derived(
-    !isVideo && zoomed && !animating && !info && !(liveShow && liveWanted) && (hiresReady || loadedId === item.id),
+    !isVideo && zoomed && !animating && !info && !(liveShow && liveWanted && !textMode) && (hiresReady || loadedId === item.id),
   );
   const canvasActive = $derived(wantCanvas && canvasDrawn);
+
+  // Live Text layout: project normalised OCR quads into the stage's current pixel coordinates.
+  const parsedOcr = $derived(!isVideo && !source.shared && detail?.ocr_boxes ? parseOcrBoxes(detail.ocr_boxes) : []);
+  const hasText = $derived(parsedOcr.length > 0);
+  const stageW = $derived((sw, stage?.clientWidth || sw));
+  const stageH = $derived((sh, stage?.clientHeight || sh));
+  const imgRect = $derived.by(() => {
+    const w = stageW;
+    const h = stageH;
+    const fW = aspect ? Math.min(w, h * aspect) : w;
+    const fH = aspect ? Math.min(h, w / aspect) : h;
+    const drawW = fW * scale * shrink;
+    const drawH = fH * scale * shrink;
+    return {
+      left: w / 2 + dragX + tx - drawW / 2,
+      top: h / 2 + dragY + ty + infoShift - drawH / 2,
+      width: drawW,
+      height: drawH,
+    };
+  });
+  const ocrLines = $derived(hasText ? layoutLines(parsedOcr, imgRect) : []);
+  const textSel = $derived(textMode && selAnchor && selFocus ? normalizeSelection(selAnchor, selFocus) : null);
+  const textGeom = $derived(textSel ? selectionGeometry(ocrLines, textSel) : null);
+  const allTextSelected = $derived(textSel ? isAllSelected(ocrLines, textSel) : false);
+  const showLiveText = $derived(textMode && hasText && !isVideo && !info && !draggingDown);
 
   // Filmstrip: fixed slots so the scroll position maps straight to an index;
   // the current thumb widens to its aspect ratio and pushes its neighbours aside.
@@ -206,6 +259,8 @@
       vScrub = null;
       vTime = 0;
       vDur = items[i].dur || 0;
+      exitTextMode();
+      hoveringText = false;
       resetZoom(false);
       source
         .detail(id)
@@ -411,9 +466,125 @@
   }
 
   function toggleInfo(open = !info) {
-    if (open) resetZoom();
+    if (open) {
+      exitTextMode();
+      resetZoom();
+    }
     sheetDrag = 0;
     info = open;
+  }
+
+  // --- Live Text (hold over text on the image to select & copy) ----------
+  function stagePoint(e) {
+    const r = stage.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function exitTextMode() {
+    clearTimeout(textHoldTimer);
+    textMode = false;
+    selAnchor = null;
+    selFocus = null;
+    handleDrag = null;
+    textDragging = false;
+  }
+
+  function toggleTextMode() {
+    if (!hasText || isVideo) return;
+    if (textMode) {
+      exitTextMode();
+    } else {
+      if (info) toggleInfo(false);
+      textMode = true;
+      selAnchor = null;
+      selFocus = null;
+    }
+  }
+
+  function selectWordAt(hit) {
+    const ln = ocrLines[hit.lineIndex];
+    if (!ln) return null;
+    const { start, end } = wordBoundsAt(ln.text, hit.charIndex);
+    const s = { line: ln.index, offset: start };
+    const e = { line: ln.index, offset: end };
+    selAnchor = s;
+    selFocus = e;
+    return { start: s, end: e };
+  }
+
+  function selectLineAt(lineIndex) {
+    const ln = ocrLines[lineIndex];
+    if (!ln) return;
+    selAnchor = { line: ln.index, offset: 0 };
+    selFocus = { line: ln.index, offset: ln.text.length };
+  }
+
+  function selectAllText() {
+    const full = fullSelection(ocrLines);
+    if (!full) return;
+    textMode = true;
+    selAnchor = full.start;
+    selFocus = full.end;
+  }
+
+  async function copySelectedText() {
+    const txt = extractText(ocrLines, textSel);
+    if (!txt) return;
+    const ok = await copyText(txt);
+    if (ok) {
+      selAnchor = null;
+      selFocus = null;
+      flash('Copied');
+    } else {
+      flash('Could not copy text.');
+    }
+  }
+
+  async function copyAllText() {
+    const txt = extractText(ocrLines, null);
+    if (!txt) return;
+    const ok = await copyText(txt);
+    if (ok) {
+      exitTextMode();
+      flash('Copied all text');
+    } else {
+      flash('Could not copy text.');
+    }
+  }
+
+  function onHandleDown(kind, e) {
+    if (!textGeom) return;
+    clearTimeout(textHoldTimer);
+    const fixed =
+      kind === 'start'
+        ? { line: textGeom.endHandle.line, offset: textGeom.endHandle.offset }
+        : { line: textGeom.startHandle.line, offset: textGeom.startHandle.offset };
+    const moving = kind === 'start' ? textGeom.startHandle : textGeom.endHandle;
+    const pt = stagePoint(e);
+    selAnchor = fixed;
+    selFocus = { line: moving.line, offset: moving.offset };
+    handleDrag = {
+      pointerId: e.pointerId,
+      anchor: fixed,
+      grabDx: moving.x - pt.x,
+      grabDy: moving.y - pt.y,
+    };
+    textDragging = true;
+  }
+
+  function onHandleMove(e) {
+    if (!handleDrag || e.pointerId !== handleDrag.pointerId) return;
+    const pt = stagePoint(e);
+    const caret = nearestCaret(ocrLines, pt.x + handleDrag.grabDx, pt.y + handleDrag.grabDy);
+    if (!caret || compareCaret(caret, handleDrag.anchor) === 0) return;
+    selAnchor = handleDrag.anchor;
+    selFocus = caret;
+  }
+
+  function onHandleUp(e) {
+    if (!handleDrag || e.pointerId !== handleDrag.pointerId) return;
+    handleDrag = null;
+    textDragging = false;
   }
 
   // --- video ------------------------------------------------------------
@@ -577,11 +748,49 @@
   let lastTapPos = { x: 0, y: 0 };
   let tapTimer;
 
+  function armTextHold(hit, clientX, clientY) {
+    clearTimeout(textHoldTimer);
+    textHoldTimer = setTimeout(() => {
+      if (pointers.size !== 1 || !gesture) return;
+      if (gesture.type !== 'swipe' && gesture.type !== 'pan' && gesture.type !== 'text-mouse') return;
+      textMode = true;
+      const word = selectWordAt(hit);
+      if (!word) return;
+      gesture = {
+        type: 'text-hold',
+        x: clientX,
+        y: clientY,
+        word,
+        extended: false,
+      };
+      grabbing = false;
+      dragX = 0;
+      dragY = 0;
+      textDragging = true;
+      try {
+        navigator.vibrate?.(10);
+      } catch {
+        /* haptics optional */
+      }
+    }, TEXT_HOLD_MS);
+  }
+
+  function onStageContextMenu(e) {
+    if (textMode || pointers.size > 0) {
+      e.preventDefault();
+      return;
+    }
+    if (hasText && !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) {
+      e.preventDefault();
+    }
+  }
+
   function onPointerDown(e) {
-    if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('button, a')) return;
+    if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('button, a, .lt-handle, .lt-menu, .lt-copy-all')) return;
     stage.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
     stopAnim();
+    clearTimeout(textHoldTimer);
     if (pointers.size === 2 && !info) {
       const [a, b] = [...pointers.values()];
       gesture = {
@@ -589,19 +798,44 @@
         cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2,
       };
       grabbing = false;
+      textDragging = false;
       dragX = 0;
       dragY = 0;
     } else if (pointers.size === 1) {
-      gesture = zoomed
-        ? { type: 'pan', x: e.clientX, y: e.clientY, tx, ty }
-        : { type: 'swipe', x: e.clientX, y: e.clientY, axis: null };
-      grabbing = zoomed;
+      const pt = stagePoint(e);
+      const slop = e.pointerType === 'mouse' ? 4 : 16;
+      const hit = !isVideo && !info && hasText ? hitTestLine(ocrLines, pt.x, pt.y, slop) : null;
+
+      if (hit && e.pointerType === 'mouse' && (textMode || !zoomed)) {
+        gesture = { type: 'text-mouse', x: e.clientX, y: e.clientY, hit, active: false };
+        grabbing = false;
+        armTextHold(hit, e.clientX, e.clientY);
+      } else if (hit && textMode) {
+        gesture = { type: 'text-touch', x: e.clientX, y: e.clientY, hit, active: false };
+        grabbing = false;
+      } else {
+        gesture = zoomed
+          ? { type: 'pan', x: e.clientX, y: e.clientY, tx, ty, wasTextMode: textMode }
+          : { type: 'swipe', x: e.clientX, y: e.clientY, axis: null, wasTextMode: textMode };
+        grabbing = zoomed;
+        if (hit) armTextHold(hit, e.clientX, e.clientY);
+      }
     }
   }
 
   function onPointerMove(e) {
     const p = pointers.get(e.pointerId);
-    if (!p || !gesture) return;
+    if (!p || !gesture) {
+      if (e.pointerType === 'mouse' && pointers.size === 0) {
+        if (!isVideo && !info && hasText && (textMode || !zoomed) && stage) {
+          const pt = stagePoint(e);
+          hoveringText = !!hitTestLine(ocrLines, pt.x, pt.y, 4);
+        } else {
+          hoveringText = false;
+        }
+      }
+      return;
+    }
     p.x = e.clientX;
     p.y = e.clientY;
     if (gesture.type === 'pinch' && pointers.size >= 2) {
@@ -614,13 +848,52 @@
       tx = cx - (cx - gesture.tx) * k + ((a.x + b.x) / 2 - gesture.cx);
       ty = cy - (cy - gesture.ty) * k + ((a.y + b.y) / 2 - gesture.cy);
       scale = ns;
+    } else if (gesture.type === 'text-hold') {
+      const moved = Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y);
+      if (!gesture.extended && moved > 10) gesture.extended = true;
+      if (gesture.extended) {
+        const pt = stagePoint(e);
+        const caret = nearestCaret(ocrLines, pt.x, pt.y);
+        if (caret) {
+          if (compareCaret(caret, gesture.word.start) < 0) {
+            selAnchor = gesture.word.end;
+            selFocus = caret;
+          } else if (compareCaret(caret, gesture.word.end) > 0) {
+            selAnchor = gesture.word.start;
+            selFocus = caret;
+          } else {
+            selAnchor = gesture.word.start;
+            selFocus = gesture.word.end;
+          }
+        }
+      }
+    } else if (gesture.type === 'text-mouse' || gesture.type === 'text-touch') {
+      const moved = Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y);
+      const threshold = gesture.type === 'text-mouse' ? 4 : 7;
+      if (!gesture.active && moved > threshold) {
+        clearTimeout(textHoldTimer);
+        gesture.active = true;
+        textMode = true;
+        textDragging = true;
+        selAnchor = { line: gesture.hit.lineIndex, offset: gesture.hit.caretOffset };
+      }
+      if (gesture.active) {
+        const pt = stagePoint(e);
+        const caret = nearestCaret(ocrLines, pt.x, pt.y);
+        if (caret) selFocus = caret;
+      }
     } else if (gesture.type === 'pan') {
+      if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) clearTimeout(textHoldTimer);
       tx = gesture.tx + (e.clientX - gesture.x);
       ty = gesture.ty + (e.clientY - gesture.y);
     } else if (gesture.type === 'swipe') {
       const dx = e.clientX - gesture.x;
       const dy = e.clientY - gesture.y;
-      if (!gesture.axis && Math.hypot(dx, dy) > 8) gesture.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (Math.hypot(dx, dy) > 8) {
+        clearTimeout(textHoldTimer);
+        if (!gesture.axis) gesture.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      }
+      if (gesture.axis && textMode) exitTextMode();
       if (gesture.axis === 'x') dragX = (i === 0 && dx > 0) || (i === items.length - 1 && dx < 0) ? dx / 3 : dx;
       // Upward drags (towards the details) and drags with the sheet open are damped.
       else if (gesture.axis === 'y') dragY = dy < 0 || info ? dy / 2.5 : dy;
@@ -630,16 +903,42 @@
   function onPointerUp(e) {
     const p = pointers.get(e.pointerId);
     pointers.delete(e.pointerId);
+    clearTimeout(textHoldTimer);
     if (!gesture || !p) return;
     const moved = Math.hypot(p.x - p.sx, p.y - p.sy);
     if (gesture.type === 'pinch') {
       if (scale <= 1.03) resetZoom();
       else if (clampPan()) startAnim();
       const rest = [...pointers.values()][0];
-      gesture = rest && zoomed ? { type: 'pan', x: rest.x, y: rest.y, tx, ty } : null;
+      gesture = rest && zoomed ? { type: 'pan', x: rest.x, y: rest.y, tx, ty, wasTextMode: textMode } : null;
       return;
     }
     grabbing = false;
+    if (gesture.type === 'text-hold') {
+      textDragging = false;
+      gesture = null;
+      return;
+    }
+    if (gesture.type === 'text-mouse' || gesture.type === 'text-touch') {
+      textDragging = false;
+      if (gesture.active) {
+        if (isEmptySelection(textSel)) selectWordAt(gesture.hit);
+      } else if (textMode) {
+        const now = performance.now();
+        if (now - lastTextTap < 350 && lastTextLine === gesture.hit.lineIndex) {
+          selectLineAt(gesture.hit.lineIndex);
+          lastTextTap = 0;
+        } else {
+          selectWordAt(gesture.hit);
+          lastTextTap = now;
+          lastTextLine = gesture.hit.lineIndex;
+        }
+      } else if (moved < 8) {
+        tap(e);
+      }
+      gesture = null;
+      return;
+    }
     if (gesture.type === 'swipe') {
       const threshold = Math.min(90, window.innerWidth * 0.18);
       if (dragX || dragY) startAnim();
@@ -647,12 +946,18 @@
       else if (gesture.axis === 'y' && info && dragY > 25) toggleInfo(false);
       else if (gesture.axis === 'y' && !info && dragY > 110) closeViewer();
       else if (gesture.axis === 'y' && !info && dragY < -30) toggleInfo(true);
-      else if (!gesture.axis && moved < 8) tap(e);
+      else if (!gesture.axis && moved < 8) {
+        if (gesture.wasTextMode && textMode) exitTextMode();
+        else tap(e);
+      }
       dragX = 0;
       dragY = 0;
     } else if (gesture.type === 'pan') {
       if (clampPan()) startAnim();
-      if (moved < 8) tap(e);
+      if (moved < 8) {
+        if (gesture.wasTextMode && textMode) exitTextMode();
+        else tap(e);
+      }
     }
     gesture = null;
   }
@@ -882,6 +1187,18 @@
   }
 
   function onKey(e) {
+    if (!appExt.hasModalOpen?.() && textMode && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      if ((e.key === 'c' || e.key === 'C') && textSel && !window.getSelection?.()?.toString()) {
+        e.preventDefault();
+        copySelectedText();
+        return;
+      }
+      if (e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        selectAllText();
+        return;
+      }
+    }
     if (appExt.hasModalOpen?.() || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
     const step = Math.max(60, Math.min(sw, sh) * 0.15);
     switch (e.key) {
@@ -936,12 +1253,17 @@
         break;
       case 'Escape':
         if (performance.now() - fsExitAt < 400) break; // that Esc just left full screen
-        if (info) toggleInfo(false);
+        if (textMode) exitTextMode();
+        else if (info) toggleInfo(false);
         else if (zoomed) resetZoom();
         else closeViewer();
         break;
       case 'i':
         toggleInfo();
+        break;
+      case 't':
+      case 'T':
+        if (hasText && !isVideo) toggleTextMode();
         break;
       default:
         return;
@@ -968,6 +1290,7 @@
       if (document.fullscreenElement === root) document.exitFullscreen().catch(() => {});
       clearTimeout(tapTimer);
       clearTimeout(holdTimer);
+      clearTimeout(textHoldTimer);
       clearTimeout(stripIdle);
       clearTimeout(toastTimer);
       clearTimeout(hideTimer);
@@ -1021,6 +1344,7 @@
     class="stage"
     class:zoomed
     class:grabbing
+    class:text-cursor={hoveringText && !grabbing}
     role="application"
     aria-label="Photo. Swipe or use arrow keys to navigate."
     bind:this={stage}
@@ -1028,6 +1352,8 @@
     onpointermove={onPointerMove}
     onpointerup={onPointerUp}
     onpointercancel={onPointerUp}
+    onpointerleave={() => (hoveringText = false)}
+    oncontextmenu={onStageContextMenu}
     onwheel={onWheel}
   >
     <div class="shift" class:still={sheetDrag > 0} style:transform={infoShift ? `translate3d(0, ${infoShift}px, 0)` : null}>
@@ -1095,7 +1421,7 @@
               <!-- svelte-ignore a11y_media_has_caption -->
               <video
                 class="live"
-                class:show={liveShow && liveWanted}
+                class:show={liveShow && liveWanted && !textMode}
                 bind:this={liveEl}
                 src={videoUrl(item.id)}
                 muted
@@ -1115,6 +1441,26 @@
       <canvas class="zcanvas" class:active={canvasActive} bind:this={canvasEl} aria-hidden="true"></canvas>
     {/if}
   </div>
+
+  {#if showLiveText}
+    <LiveTextOverlay
+      lines={ocrLines}
+      {imgRect}
+      sw={stageW}
+      sh={stageH}
+      geom={textGeom}
+      allSelected={allTextSelected}
+      dragging={textDragging}
+      {chrome}
+      hasStrip={items.length > 1}
+      {onHandleDown}
+      {onHandleMove}
+      {onHandleUp}
+      onCopy={copySelectedText}
+      onSelectAll={selectAllText}
+      onCopyAll={copyAllText}
+    />
+  {/if}
 
   <header class="top" class:hidden={!chrome || sheet || draggingDown}>
     <button class="circle glass" aria-label="Back" title="Back (Esc)" onclick={closeViewer}><Icon name="left" size={22} stroke={2.2} /></button>
@@ -1254,6 +1600,16 @@
         <button class="cbtn" class:active={info} aria-label="Info" aria-pressed={info} title="Info (I)" onclick={() => toggleInfo()}><Icon name="info" /></button>
         {#if !source.shared}
           <button class="cbtn" aria-label="Show on map" title="Show on map" disabled={detail?.lat == null} onclick={mapIt}><Icon name="pin" /></button>
+        {/if}
+        {#if hasText && !isVideo}
+          <button
+            class="cbtn"
+            class:active={textMode}
+            aria-label="Select text in photo"
+            aria-pressed={textMode}
+            title="Select text (T)"
+            onclick={toggleTextMode}
+          ><Icon name="livetext" size={21} /></button>
         {/if}
       </div>
       {#if !isVideo && !sheet}
@@ -1407,9 +1763,13 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   .stage.zoomed {
     cursor: grab;
+  }
+  .stage.text-cursor {
+    cursor: text;
   }
   .stage.grabbing {
     cursor: grabbing;
@@ -1453,6 +1813,10 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+    -webkit-touch-callout: none;
+  }
+  .frame > img {
+    pointer-events: none;
   }
   .ph {
     filter: blur(12px);
@@ -1862,7 +2226,7 @@
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
-    z-index: 5;
+    z-index: 7;
     padding: 10px 18px;
     border-radius: 999px;
     font-size: 14px;

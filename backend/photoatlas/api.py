@@ -595,6 +595,14 @@ def create_app(
     @app.get("/api/photos/{photo_id}")
     def photo_detail(photo_id: int, user: User = Depends(current_user)):
         row, space, _path = photo_for(user, photo_id)
+        boxes = None
+        if row["ocr_boxes"]:
+            try:
+                parsed = json.loads(row["ocr_boxes"])
+                if isinstance(parsed, list):
+                    boxes = parsed
+            except ValueError:
+                boxes = None
         return {
             "id": row["id"], "kind": row["kind"],
             "space": {"id": space.id, "label": space.label, "kind": space.kind},
@@ -603,6 +611,7 @@ def create_app(
             "lat": row["lat"], "lon": row["lon"], "alt": row["alt"],
             "width": row["width"], "height": row["height"], "duration": row["duration"], "camera": row["camera"],
             "place": place_of(row), "ocr_status": row["ocr_status"], "ocr_text": row["ocr_text"],
+            "ocr_boxes": boxes,
             "live": row["live_video_id"] is not None,
         }
 

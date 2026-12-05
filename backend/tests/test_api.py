@@ -114,11 +114,24 @@ def test_ocr_text_search_and_filters(client, app):
     conn = db.connect(app.state.cfg.db_path)
     pid = conn.execute("SELECT id FROM photos WHERE filename = 'private_alice.jpg'").fetchone()[0]
     with db.tx(conn):
-        conn.execute("UPDATE photos SET ocr_text = ?, ocr_status = 1 WHERE id = ?", ("Apteka Pod Złotym Lwem\nZażółć", pid))
+        boxes = '[["Apteka Pod Złotym Lwem",0.1,0.2,0.9,0.2,0.9,0.3,0.1,0.3],["Zażółć",0.1,0.35,0.5,0.35,0.5,0.45,0.1,0.45]]'
+        conn.execute(
+            "UPDATE photos SET ocr_text = ?, ocr_boxes = ?, ocr_status = 1 WHERE id = ?",
+            ("Apteka Pod Złotym Lwem\nZażółć", boxes, pid),
+        )
         db.update_fts(conn, pid)
     assert set(ids_by_name(client, q="zlotym")) == {"private_alice.jpg"}
     assert set(ids_by_name(client, q="zazolc apteka")) == {"private_alice.jpg"}
-    assert client.get(f"/api/photos/{pid}").json()["ocr_text"].startswith("Apteka")
+    detail = client.get(f"/api/photos/{pid}").json()
+    assert detail["ocr_text"].startswith("Apteka")
+    assert detail["ocr_boxes"] == [
+        ["Apteka Pod Złotym Lwem", 0.1, 0.2, 0.9, 0.2, 0.9, 0.3, 0.1, 0.3],
+        ["Zażółć", 0.1, 0.35, 0.5, 0.35, 0.5, 0.45, 0.1, 0.45],
+    ]
+    # Malformed stored ocr_boxes degrades to None instead of 500
+    with db.tx(conn):
+        conn.execute("UPDATE photos SET ocr_boxes = ? WHERE id = ?", ("{not-json", pid))
+    assert client.get(f"/api/photos/{pid}").json()["ocr_boxes"] is None
     # OCR misread "Główny" as "Gtówny": still found, but only through the OCR column
     with db.tx(conn):
         conn.execute("UPDATE photos SET ocr_text = ? WHERE id = ?", ("Dworzec Gtówny", pid))
