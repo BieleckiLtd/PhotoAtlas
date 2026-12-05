@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 # In the repo this is <repo>/, inside the .spk it is <target>/ — both keep
