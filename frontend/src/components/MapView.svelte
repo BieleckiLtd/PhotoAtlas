@@ -30,12 +30,115 @@
   let sheetKey = $state(0);
   const sheetOpen = $derived(!!sheet);
 
+  let wrapEl;
+  let sheetEl = $state(null);
+  let sheetDrag = $state(null); // { h, y } while dragging the bottom sheet on narrow screens
+  let dragInfo = null;
+  let suppressGrabClick = false;
+
   // Selecting belongs to one sheet: closing it or opening another ends it.
   $effect(() => {
     sheetKey;
     sheetOpen;
-    untrack(endSelection);
+    untrack(() => {
+      sheetDrag = null;
+      dragInfo = null;
+      endSelection();
+    });
   });
+
+  function onSheetPointerDown(e) {
+    if (!sheet || !sheetEl || !wrapEl) return;
+    if (window.innerWidth >= 900) return; // side panel on desktop, not a bottom sheet
+    if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('.pill, .round')) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic or released pointer */
+    }
+    const wrapH = wrapEl.clientHeight || window.innerHeight;
+    const startH = sheetEl.getBoundingClientRect().height;
+    const topSafe = wrapEl.querySelector('.top')?.offsetTop || 12;
+    dragInfo = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      lastY: e.clientY,
+      lastT: performance.now(),
+      vy: 0,
+      startH,
+      wrapH,
+      maxH: Math.max(startH, wrapH - Math.max(12, topSafe)),
+      wasExpanded: sheet.expanded,
+      onGrab: !!e.target.closest('.grab'),
+      moved: false,
+    };
+  }
+
+  function onSheetPointerMove(e) {
+    if (!dragInfo || e.pointerId !== dragInfo.pointerId) return;
+    const dy = e.clientY - dragInfo.startY;
+    if (!dragInfo.moved && Math.abs(dy) < 5) return;
+    dragInfo.moved = true;
+    const now = performance.now();
+    const dt = now - dragInfo.lastT;
+    if (dt > 0) {
+      const inst = (e.clientY - dragInfo.lastY) / dt;
+      dragInfo.vy = dragInfo.vy * 0.4 + inst * 0.6;
+    }
+    dragInfo.lastY = e.clientY;
+    dragInfo.lastT = now;
+
+    const rawH = dragInfo.startH - dy;
+    const minH = 120;
+    if (rawH > dragInfo.maxH) {
+      sheetDrag = { h: dragInfo.maxH + (rawH - dragInfo.maxH) * 0.2, y: 0 };
+    } else if (rawH >= minH) {
+      sheetDrag = { h: rawH, y: 0 };
+    } else {
+      sheetDrag = { h: minH, y: minH - rawH };
+    }
+  }
+
+  function onSheetPointerUp(e) {
+    if (!dragInfo || e.pointerId !== dragInfo.pointerId) return;
+    const info = dragInfo;
+    dragInfo = null;
+    if (!info.moved || !sheetDrag) {
+      sheetDrag = null;
+      if (info.onGrab && sheet && e.type === 'pointerup') {
+        suppressGrabClick = true;
+        setTimeout(() => (suppressGrabClick = false), 350);
+        sheet = { ...sheet, expanded: !sheet.expanded };
+      }
+      return;
+    }
+    suppressGrabClick = true;
+    setTimeout(() => (suppressGrabClick = false), 350);
+
+    const effH = sheetDrag.h - sheetDrag.y;
+    const halfH = info.wrapH * 0.56;
+    const vy = info.vy;
+    sheetDrag = null;
+
+    if (!sheet) return;
+    if (vy < -0.45) {
+      sheet = { ...sheet, expanded: true };
+    } else if (vy > 0.45) {
+      if (info.wasExpanded && effH > halfH * 0.78) sheet = { ...sheet, expanded: false };
+      else sheet = null;
+    } else if (effH > (halfH + info.maxH) / 2) {
+      sheet = { ...sheet, expanded: true };
+    } else if (effH < halfH * 0.62) {
+      sheet = null;
+    } else {
+      sheet = { ...sheet, expanded: false };
+    }
+  }
+
+  function toggleSheetExpand() {
+    if (suppressGrabClick || !sheet) return;
+    sheet = { ...sheet, expanded: !sheet.expanded };
+  }
 
   const VIEW_KEY = 'pa.mapView';
 
@@ -236,7 +339,7 @@
   }
 </script>
 
-<div class="wrap">
+<div class="wrap" bind:this={wrapEl}>
   <div class="map" bind:this={el}></div>
 
   <div class="top">
@@ -262,9 +365,24 @@
   {#if loading}<div class="loading" aria-label="Loading"></div>{/if}
 
   {#if sheet}
-    <section class="sheet" class:expanded={sheet.expanded} aria-label="Photos at this place">
-      <header>
-        <button class="grab" aria-label={sheet.expanded ? 'Collapse' : 'Expand'} onclick={() => (sheet = { ...sheet, expanded: !sheet.expanded })}>
+    <section
+      class="sheet"
+      class:expanded={sheet.expanded}
+      class:dragging={!!sheetDrag}
+      bind:this={sheetEl}
+      style:height={sheetDrag ? `${sheetDrag.h}px` : null}
+      style:transform={sheetDrag?.y ? `translate3d(0, ${sheetDrag.y}px, 0)` : null}
+      aria-label="Photos at this place"
+    >
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <header
+        onpointerdown={onSheetPointerDown}
+        onpointermove={onSheetPointerMove}
+        onpointerup={onSheetPointerUp}
+        onpointercancel={onSheetPointerUp}
+        onlostpointercapture={onSheetPointerUp}
+      >
+        <button class="grab" aria-label={sheet.expanded ? 'Collapse' : 'Expand'} onclick={toggleSheetExpand}>
           <span></span>
         </button>
         <div class="title">
@@ -410,8 +528,13 @@
     background: var(--bg);
     border-radius: 16px 16px 0 0;
     box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.25);
-    transition: height 0.25s ease;
+    transition:
+      height 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+      transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
     animation: up 0.25s ease;
+  }
+  .sheet.dragging {
+    transition: none;
   }
   .sheet.expanded {
     height: calc(100% - max(12px, env(safe-area-inset-top)));
@@ -443,6 +566,9 @@
     align-items: center;
     gap: 8px;
     padding: 18px 12px 10px 16px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
   }
   .grab {
     position: absolute;
