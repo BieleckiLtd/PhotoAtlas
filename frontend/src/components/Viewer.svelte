@@ -222,6 +222,7 @@
   });
   const ocrLines = $derived(hasText ? layoutLines(parsedOcr, imgRect) : []);
   const textSel = $derived(textMode && selAnchor && selFocus ? normalizeSelection(selAnchor, selFocus) : null);
+  const hasSelection = $derived(!isEmptySelection(textSel));
   const textGeom = $derived(textSel ? selectionGeometry(ocrLines, textSel) : null);
   const allTextSelected = $derived(textSel ? isAllSelected(ocrLines, textSel) : false);
   const showLiveText = $derived(textMode && hasText && !isVideo && !info && !draggingDown);
@@ -532,8 +533,7 @@
     if (!txt) return;
     const ok = await copyText(txt);
     if (ok) {
-      selAnchor = null;
-      selFocus = null;
+      exitTextMode();
       flash('Copied');
     } else {
       flash('Could not copy text.');
@@ -787,7 +787,11 @@
 
   function onPointerDown(e) {
     if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('button, a, .lt-handle, .lt-menu, .lt-copy-all')) return;
-    stage.setPointerCapture(e.pointerId);
+    try {
+      stage.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic or already-released pointer */
+    }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
     stopAnim();
     clearTimeout(textHoldTimer);
@@ -807,16 +811,19 @@
       const hit = !isVideo && !info && hasText ? hitTestLine(ocrLines, pt.x, pt.y, slop) : null;
 
       if (hit && e.pointerType === 'mouse' && (textMode || !zoomed)) {
-        gesture = { type: 'text-mouse', x: e.clientX, y: e.clientY, hit, active: false };
+        gesture = {
+          type: 'text-mouse', x: e.clientX, y: e.clientY, hit, active: false,
+          wasTextMode: textMode, hadSelection: hasSelection,
+        };
         grabbing = false;
-        armTextHold(hit, e.clientX, e.clientY);
-      } else if (hit && textMode) {
+        if (!textMode) armTextHold(hit, e.clientX, e.clientY);
+      } else if (hit && textMode && !hasSelection) {
         gesture = { type: 'text-touch', x: e.clientX, y: e.clientY, hit, active: false };
         grabbing = false;
       } else {
         gesture = zoomed
-          ? { type: 'pan', x: e.clientX, y: e.clientY, tx, ty, wasTextMode: textMode }
-          : { type: 'swipe', x: e.clientX, y: e.clientY, axis: null, wasTextMode: textMode };
+          ? { type: 'pan', x: e.clientX, y: e.clientY, tx, ty, wasTextMode: textMode, hadSelection: hasSelection }
+          : { type: 'swipe', x: e.clientX, y: e.clientY, axis: null, wasTextMode: textMode, hadSelection: hasSelection };
         grabbing = zoomed;
         if (hit) armTextHold(hit, e.clientX, e.clientY);
       }
@@ -883,13 +890,13 @@
         if (caret) selFocus = caret;
       }
     } else if (gesture.type === 'pan') {
-      if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) clearTimeout(textHoldTimer);
+      if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 10) clearTimeout(textHoldTimer);
       tx = gesture.tx + (e.clientX - gesture.x);
       ty = gesture.ty + (e.clientY - gesture.y);
     } else if (gesture.type === 'swipe') {
       const dx = e.clientX - gesture.x;
       const dy = e.clientY - gesture.y;
-      if (Math.hypot(dx, dy) > 8) {
+      if (Math.hypot(dx, dy) > 10) {
         clearTimeout(textHoldTimer);
         if (!gesture.axis) gesture.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       }
@@ -906,11 +913,12 @@
     clearTimeout(textHoldTimer);
     if (!gesture || !p) return;
     const moved = Math.hypot(p.x - p.sx, p.y - p.sy);
+    const tapSlop = e.pointerType === 'mouse' ? 8 : 16;
     if (gesture.type === 'pinch') {
       if (scale <= 1.03) resetZoom();
       else if (clampPan()) startAnim();
       const rest = [...pointers.values()][0];
-      gesture = rest && zoomed ? { type: 'pan', x: rest.x, y: rest.y, tx, ty, wasTextMode: textMode } : null;
+      gesture = rest && zoomed ? { type: 'pan', x: rest.x, y: rest.y, tx, ty, wasTextMode: textMode, hadSelection: hasSelection } : null;
       return;
     }
     grabbing = false;
@@ -923,6 +931,9 @@
       textDragging = false;
       if (gesture.active) {
         if (isEmptySelection(textSel)) selectWordAt(gesture.hit);
+      } else if (gesture.hadSelection) {
+        // Plain click/tap while text is selected always deselects & exits, like iOS.
+        exitTextMode();
       } else if (textMode) {
         const now = performance.now();
         if (now - lastTextTap < 350 && lastTextLine === gesture.hit.lineIndex) {
@@ -933,7 +944,7 @@
           lastTextTap = now;
           lastTextLine = gesture.hit.lineIndex;
         }
-      } else if (moved < 8) {
+      } else if (moved < tapSlop) {
         tap(e);
       }
       gesture = null;
@@ -946,20 +957,24 @@
       else if (gesture.axis === 'y' && info && dragY > 25) toggleInfo(false);
       else if (gesture.axis === 'y' && !info && dragY > 110) closeViewer();
       else if (gesture.axis === 'y' && !info && dragY < -30) toggleInfo(true);
-      else if (!gesture.axis && moved < 8) {
-        if (gesture.wasTextMode && textMode) exitTextMode();
+      else if (!gesture.axis && moved < tapSlop) {
+        if (gesture.wasTextMode || gesture.hadSelection) exitTextMode();
         else tap(e);
       }
       dragX = 0;
       dragY = 0;
     } else if (gesture.type === 'pan') {
       if (clampPan()) startAnim();
-      if (moved < 8) {
-        if (gesture.wasTextMode && textMode) exitTextMode();
+      if (moved < tapSlop) {
+        if (gesture.wasTextMode || gesture.hadSelection) exitTextMode();
         else tap(e);
       }
     }
     gesture = null;
+  }
+
+  function onLostCapture(e) {
+    if (pointers.has(e.pointerId)) onPointerUp(e);
   }
 
   function tap(e) {
@@ -1352,6 +1367,7 @@
     onpointermove={onPointerMove}
     onpointerup={onPointerUp}
     onpointercancel={onPointerUp}
+    onlostpointercapture={onLostCapture}
     onpointerleave={() => (hoveringText = false)}
     oncontextmenu={onStageContextMenu}
     onwheel={onWheel}

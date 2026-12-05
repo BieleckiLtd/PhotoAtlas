@@ -63,7 +63,11 @@
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic or already-released pointer */
+    }
     onHandleDown?.(kind, e);
   }
 </script>
@@ -144,6 +148,7 @@
     onpointermove={(e) => onHandleMove?.(e)}
     onpointerup={(e) => onHandleUp?.(e)}
     onpointercancel={(e) => onHandleUp?.(e)}
+    onlostpointercapture={(e) => onHandleUp?.(e)}
     oncontextmenu={(e) => e.preventDefault()}
   >
     <span class="bar"></span>
@@ -162,6 +167,7 @@
     onpointermove={(e) => onHandleMove?.(e)}
     onpointerup={(e) => onHandleUp?.(e)}
     onpointercancel={(e) => onHandleUp?.(e)}
+    onlostpointercapture={(e) => onHandleUp?.(e)}
     oncontextmenu={(e) => e.preventDefault()}
   >
     <span class="bar"></span>
@@ -221,10 +227,10 @@
     position: absolute;
     left: 0;
     top: 0;
-    width: 44px;
+    width: 36px;
     height: calc(var(--h) + 40px);
-    margin-left: -22px;
     margin-top: calc((var(--h) + 40px) / -2);
+    transform-origin: var(--bar-x) 50%;
     z-index: 5;
     pointer-events: auto;
     touch-action: none;
@@ -232,12 +238,19 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
     cursor: ew-resize;
-    display: grid;
-    place-items: center;
+  }
+  /* Bias hit targets outward so start & end handles never overlap on short words. */
+  .lt-handle.start {
+    margin-left: -26px;
+    --bar-x: 26px;
+  }
+  .lt-handle.end {
+    margin-left: -10px;
+    --bar-x: 10px;
   }
   .lt-handle .bar {
     position: absolute;
-    left: 50%;
+    left: var(--bar-x);
     top: 50%;
     width: 2.5px;
     height: calc(var(--h) + 4px);
@@ -250,7 +263,7 @@
   }
   .lt-handle .dot {
     position: absolute;
-    left: 50%;
+    left: var(--bar-x);
     width: 12px;
     height: 12px;
     margin-left: -6px;
