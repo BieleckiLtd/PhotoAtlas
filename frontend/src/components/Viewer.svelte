@@ -816,7 +816,6 @@
           wasTextMode: textMode, hadSelection: hasSelection,
         };
         grabbing = false;
-        if (!textMode) armTextHold(hit, e.clientX, e.clientY);
       } else if (hit && textMode && !hasSelection) {
         gesture = { type: 'text-touch', x: e.clientX, y: e.clientY, hit, active: false };
         grabbing = false;
@@ -876,7 +875,7 @@
       }
     } else if (gesture.type === 'text-mouse' || gesture.type === 'text-touch') {
       const moved = Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y);
-      const threshold = gesture.type === 'text-mouse' ? 4 : 7;
+      const threshold = gesture.type === 'text-mouse' ? 8 : 7;
       if (!gesture.active && moved > threshold) {
         clearTimeout(textHoldTimer);
         gesture.active = true;
@@ -978,8 +977,9 @@
   }
 
   function tap(e) {
-    if (info && sheet) {
+    if (info) {
       toggleInfo(false);
+      if (!sheet) chrome = false;
       return;
     }
     const now = performance.now();
@@ -1359,6 +1359,7 @@
     class="stage"
     class:zoomed
     class:grabbing
+    class:text-mode={textMode}
     class:text-cursor={hoveringText && !grabbing}
     role="application"
     aria-label="Photo. Swipe or use arrow keys to navigate."
@@ -1370,6 +1371,7 @@
     onlostpointercapture={onLostCapture}
     onpointerleave={() => (hoveringText = false)}
     oncontextmenu={onStageContextMenu}
+    ondragstart={(e) => e.preventDefault()}
     onwheel={onWheel}
   >
     <div class="shift" class:still={sheetDrag > 0} style:transform={infoShift ? `translate3d(0, ${infoShift}px, 0)` : null}>
@@ -1422,7 +1424,7 @@
                 class:ready={hiresReady}
                 bind:this={hiEl}
                 src={originalUrl(item.id, false, !isWebOrig)}
-                alt=""
+                alt={detail?.filename || ''}
                 draggable="false"
                 onload={(e) => {
                   const img = e.currentTarget;
@@ -1807,7 +1809,7 @@
     transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .frame.canvas-active {
-    visibility: hidden;
+    opacity: 0;
   }
   .zcanvas {
     position: absolute;
@@ -1832,7 +1834,18 @@
     -webkit-touch-callout: none;
   }
   .frame > img {
+    -webkit-user-drag: none;
+  }
+  .frame > img.ph.gone,
+  .frame > img.full:not(.ready),
+  .frame > img.hi:not(.ready),
+  .stage.text-mode .frame > img {
     pointer-events: none;
+  }
+  @media (hover: none), (pointer: coarse) {
+    .frame > img {
+      pointer-events: none;
+    }
   }
   .ph {
     filter: blur(12px);
@@ -1894,6 +1907,9 @@
     opacity: 0 !important;
     pointer-events: none !important;
   }
+  .hidden :global(*) {
+    pointer-events: none !important;
+  }
   .top,
   .toolbar,
   .livebtn,
@@ -1915,6 +1931,12 @@
     align-items: center;
     gap: 10px;
     padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+    pointer-events: none;
+  }
+  .top > button,
+  .top .title,
+  .top .slot > :global(*) {
+    pointer-events: auto;
   }
   .slot {
     display: flex;
@@ -2027,6 +2049,10 @@
     align-items: center;
     gap: 10px;
     padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+    pointer-events: none;
+  }
+  .vbar > * {
+    pointer-events: auto;
   }
   .vplay {
     padding-left: 2px;
@@ -2166,6 +2192,11 @@
     gap: 10px;
     padding: 0 max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
     z-index: 4;
+    pointer-events: none;
+  }
+  .toolbar .capsule,
+  .toolbar .slot > :global(*) {
+    pointer-events: auto;
   }
   .center {
     display: flex;

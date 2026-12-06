@@ -89,7 +89,7 @@
     <ext.Overlays />
   {/if}
 {/if}
-<UpdateBanner hasTabBar={Boolean(session.ready && session.user)} />
+{#if !ui.viewer}<UpdateBanner hasTabBar={Boolean(session.ready && session.user)} />{/if}
 {#if ui.notice}<div class="notice" role="status">{ui.notice}</div>{/if}
 <ConfirmDialog />
 
